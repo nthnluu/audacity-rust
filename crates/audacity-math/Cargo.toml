@@ -1,0 +1,20 @@
+[package]
+name = "audacity-math"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Core audio mathematics, biquad filters, EBU-R128 loudness, matrix algebra, dithering, and LSAR audio interpolation (ported from Audacity 3.7.9 lib-math)."
+
+[dependencies]
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[[bin]]
+name = "audacity-math-oracle"
+path = "src/bin/audacity_math_oracle.rs"
+required-features = ["oracle-bin"]
+
+[features]
+default = ["oracle-bin"]
+oracle-bin = ["dep:serde", "dep:serde_json"]

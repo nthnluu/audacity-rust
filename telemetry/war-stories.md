@@ -1,5 +1,23 @@
 # Differential Testing War Stories (Blog Post Notes)
 
-A running log of subtle C++ Audacity 3.7.9 quirks, edge cases, and bugs uncovered when comparing Old Audacity against Audacity-RS under differential testing and fuzzing.
+A running log of subtle C++ Audacity 3.7.9 quirks, edge cases, and compiler-dependent behaviors uncovered when comparing Old Audacity against Audacity-RS under differential testing and fuzzing.
 
-<!-- Append entries as new modules pass or fail their secret exams -->
+---
+
+## 1. `InterpolateAudio` + `Matrix::InvertMatrix`: Silent Rank-Deficiency & ARM64 FMA Divergence (`audacity-math`)
+
+- **Discovered on:** `pub_interp_linear`, `hid_interp_left_edge`, `hid_interp_right_edge`
+- **What happened:** When repairing a short gap in a linear ramp (`len=12, firstBad=5, numBad=2`), Audacity chooses autoregression order `P = 4`, leaving only 2 valid regression windows (`i=0` and `i=7`). The resulting `4x4` autocorrelation matrix `X` has mathematical rank 2 (it is strictly singular) and should trigger `InvertMatrix`'s linear fallback.
+- **Why C++ didn't fall back:** `Matrix::InvertMatrix` tests `if (absmax == 0)` with no epsilon threshold. Tiny IEEE-754 rounding residuals (`~1e-17`) survive elimination, so Gauss-Jordan divides by rounding noise instead of returning `false`.
+- **The surprise twist:** Apple Clang's default `-ffp-contract=fast` fuses `M[j][k] -= M[i][k] * factor` into ARM64 `fmsub` (fused multiply-subtract), altering the `1e-17` residual and causing C++ Audacity itself to output `0.1724` vs `0.0323` depending on compiler flags (`-ffp-contract=on` vs `-ffp-contract=off`). Under strict IEEE-754 (`-ffp-contract=off`), our Rust port matched C++ to all 17 significant digits (`0.03233620896935463`).
+
+## 2. Controlling for Nondeterminism in `Dither` and `InterpolateAudio` (`audacity-math`)
+
+- **Discovered on:** `pub_dither_shaped` (diff = 7 LSBs) and `fuzz_shaped`
+- **What happened:** Echoing Anthropic's *Migrating our Messages API to Rust* finding ("control for nondeterminism before diffing"), both `Dither.cpp` and `InterpolateAudio.cpp` call C's `std::rand()`. In `ShapedDither`, the 5-tap Lipshitz error-feedback FIR filter (`[2.033, -2.165, 1.959, -1.590, 0.6149]`) amplifies independent PRNG streams by up to ~7–8 LSBs.
+- **The fix:** Matching BSD/macOS libc's Park-Miller LCG (`x = (16807 * x) % 2147483647`) in pure safe Rust turned stochastic dither and LSAR comparisons into exact deterministic checks (100% pass across 220 adversarial fuzz cases).
+
+## 3. Subtle C++ Truncation-Toward-Zero in `PitchOctave` (`audacity-math`)
+
+- **Discovered during:** C++ source audit & `hid_pitch_oct_*` negative MIDI edge cases
+- **What happened:** `PitchName.cpp` computes `((int)((dMIDInote + dRound) / 12.0) - 1)`, which truncates toward zero rather than flooring for negative MIDI notes (`-1.0` maps to octave `-1` rather than `-2`). Preserving this exact integer truncation gave 100% parity across all 17 negative and half-step boundary tests.

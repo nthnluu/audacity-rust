@@ -33,6 +33,7 @@ def build_audacity_math() -> Path:
         *detect_macos_sdk_flags(),
         "-std=c++17",
         "-O2",
+        "-ffp-contract=off",
         "-Wno-deprecated-declarations",
         "-DMATH_API=",
         "-DUTILITY_API=",

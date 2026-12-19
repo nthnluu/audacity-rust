@@ -10,7 +10,7 @@
       "title": "Core Audio Math, Biquad Filters, Matrix, Pitch, EBU-R128 & Dither",
       "description": "Port of libraries/lib-math: SampleFormat, Gain, PitchName, Matrix/Vector, Biquad filters, InterpolateAudio, EBUR128 loudness, Dither, and Reverb_libSoX.",
       "depends_on": [],
-      "status": "pending",
+      "status": "verified",
       "crate_path": "crates/audacity-math",
       "cpp_sources": [
         "reference/audacity/libraries/lib-math/Gain.h",
@@ -34,14 +34,16 @@
       "oracle_bin": "oracle/build/oracle_audacity_math",
       "rust_oracle_bin": "audacity-math-oracle",
       "max_attempts": 8,
-      "attempts": 0
+      "attempts": 5
     },
     {
       "id": "audacity-fft",
       "phase": 1,
       "title": "Real FFT, Window Functions & Spectrum Analysis",
       "description": "Port of libraries/lib-fft: RealFFTf, FFT/IFFT, PowerSpectrum, window functions (Hann, Hamming, Blackman, Bartlett, Gaussian, Welch), SpectrumAnalyst, and STFT.",
-      "depends_on": ["audacity-math"],
+      "depends_on": [
+        "audacity-math"
+      ],
       "status": "pending",
       "crate_path": "crates/audacity-fft",
       "cpp_sources": [
@@ -83,7 +85,9 @@
       "phase": 1,
       "title": "Viewport, Zoom, Snapping & Time-Frequency Selection",
       "description": "Port of lib-viewport, lib-snapping, lib-screen-geometry, lib-time-frequency-selection: timeline pixel-to-time math, snapping grids, selection clamping.",
-      "depends_on": ["audacity-formats"],
+      "depends_on": [
+        "audacity-formats"
+      ],
       "status": "pending",
       "crate_path": "crates/audacity-geometry",
       "cpp_sources": [
@@ -101,7 +105,10 @@
       "phase": 2,
       "title": "Lossless .aup3 SQLite Project Format & Undo/Redo History",
       "description": "Port of lib-sqlite-helpers, lib-transactions, lib-project-file-io, lib-project-history: full .aup3 read/write compatibility with Audacity 3.7.9.",
-      "depends_on": ["audacity-math", "audacity-formats"],
+      "depends_on": [
+        "audacity-math",
+        "audacity-formats"
+      ],
       "status": "pending",
       "crate_path": "crates/audacity-project",
       "cpp_sources": [
@@ -120,7 +127,10 @@
       "phase": 2,
       "title": "WaveTrack, WaveClip, Envelopes & LabelTrack Editing",
       "description": "Port of lib-wave-track, lib-label-track, lib-sample-track: clips, piecewise-linear gain envelopes, split/join/trim/cut/copy/paste/silence/duplicate.",
-      "depends_on": ["audacity-math", "audacity-project"],
+      "depends_on": [
+        "audacity-math",
+        "audacity-project"
+      ],
       "status": "pending",
       "crate_path": "crates/audacity-tracks",
       "cpp_sources": [
@@ -139,7 +149,10 @@
       "phase": 2,
       "title": "Multi-Track Mixer, Audio Graph & Resampling",
       "description": "Port of lib-mixer & lib-audio-graph: multi-track summing, gain/pan, sample-rate conversion, mix-and-render.",
-      "depends_on": ["audacity-math", "audacity-tracks"],
+      "depends_on": [
+        "audacity-math",
+        "audacity-tracks"
+      ],
       "status": "pending",
       "crate_path": "crates/audacity-mixer",
       "cpp_sources": [
@@ -156,7 +169,11 @@
       "phase": 2,
       "title": "Audio Codecs (WAV/FLAC/MP3/OGG) & Real-Time Playback/Record",
       "description": "Import/Export codecs plus lock-free cpal real-time playback, scrubbing, recording, and VU peak/RMS metering.",
-      "depends_on": ["audacity-math", "audacity-tracks", "audacity-mixer"],
+      "depends_on": [
+        "audacity-math",
+        "audacity-tracks",
+        "audacity-mixer"
+      ],
       "status": "pending",
       "crate_path": "crates/audacity-io",
       "cpp_sources": [
@@ -173,7 +190,11 @@
       "phase": 3,
       "title": "Core Built-In Effects, Generators & Analyzers",
       "description": "Amplify, Normalize, Loudness Norm, Fade In/Out, Invert, Reverse, Repeat, Truncate Silence, Compressor, Limiter, EQ, Reverb, Noise Reduction, Pitch/Tempo, Generators.",
-      "depends_on": ["audacity-math", "audacity-fft", "audacity-tracks"],
+      "depends_on": [
+        "audacity-math",
+        "audacity-fft",
+        "audacity-tracks"
+      ],
       "status": "pending",
       "crate_path": "crates/audacity-effects",
       "cpp_sources": [
@@ -193,7 +214,13 @@
       "phase": 4,
       "title": "Command Bus & mod-script-pipe Macro Engine (L2 E2E Parity)",
       "description": "Unified typed command bus supporting Audacity macro/mod-script-pipe syntax for full E2E differential comparison against real Audacity 3.7.9.",
-      "depends_on": ["audacity-project", "audacity-tracks", "audacity-mixer", "audacity-io", "audacity-effects"],
+      "depends_on": [
+        "audacity-project",
+        "audacity-tracks",
+        "audacity-mixer",
+        "audacity-io",
+        "audacity-effects"
+      ],
       "status": "pending",
       "crate_path": "crates/audacity-commands",
       "cpp_sources": [
@@ -209,7 +236,11 @@
       "phase": 4,
       "title": "Waveform Peak/RMS Summary Cache & Spectrogram Tile Renderer",
       "description": "Port of lib-wave-track-paint: exact min/max/RMS pixel column summaries and STFT spectrogram colormaps.",
-      "depends_on": ["audacity-fft", "audacity-geometry", "audacity-tracks"],
+      "depends_on": [
+        "audacity-fft",
+        "audacity-geometry",
+        "audacity-tracks"
+      ],
       "status": "pending",
       "crate_path": "crates/audacity-paint",
       "cpp_sources": [
@@ -226,7 +257,11 @@
       "phase": 4,
       "title": "Native Rust Desktop GUI (egui/eframe) & CLI",
       "description": "Full desktop audio editor with multi-track waveforms, spectrogram view, transport, VU meters, selection/envelope/clip editing, effect dialogs, .aup3 I/O, and egui_kittest UI regression suite.",
-      "depends_on": ["audacity-commands", "audacity-paint", "audacity-io"],
+      "depends_on": [
+        "audacity-commands",
+        "audacity-paint",
+        "audacity-io"
+      ],
       "status": "pending",
       "crate_path": "crates/audacity-app",
       "cpp_sources": [],
