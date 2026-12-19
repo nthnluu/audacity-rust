@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "description": "Immutable numeric and behavioral equivalence contracts between C++ Audacity 3.7.9 and Audacity-RS.",
+  "profiles": {
+    "exact": {
+      "kind": "exact",
+      "description": "Bit-for-bit or exact structural equality (integers, strings, booleans, SQLite rows, geometry)."
+    },
+    "f64_tight": {
+      "kind": "float",
+      "abs_tol": 1e-10,
+      "rel_tol": 1e-9,
+      "description": "Double-precision math (pitch/freq conversion, matrix inversion, EBU-R128 LUFS, linear fit)."
+    },
+    "f64_medium": {
+      "kind": "float",
+      "abs_tol": 1e-6,
+      "rel_tol": 1e-6,
+      "description": "Double-precision iterative or accumulated math (EBUR128 loudness across long buffers)."
+    },
+    "f32_strict": {
+      "kind": "audio_f32",
+      "max_abs_err": 1e-5,
+      "min_snr_db": 115.0,
+      "description": "Deterministic single-precision audio operations (sample conversion, gain, interpolation)."
+    },
+    "f32_dsp": {
+      "kind": "audio_f32",
+      "max_abs_err": 2e-5,
+      "min_snr_db": 105.0,
+      "description": "Single-precision IIR/FFT/reverb DSP filters where FMA/order of operations may differ by a few ULPs."
+    },
+    "pcm_int16_exact": {
+      "kind": "int_array",
+      "max_abs_diff": 0,
+      "description": "Exact integer PCM match for non-dithered conversions."
+    },
+    "pcm_int16_dither": {
+      "kind": "int_array",
+      "max_abs_diff": 2,
+      "description": "Bounded quantization error for stochastic dithering modes (rectangle/triangle/shaped) without shared PRNG state."
+    }
+  }
+}

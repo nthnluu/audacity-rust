@@ -1,0 +1,16 @@
+# Reference C++ Audacity source & macOS binary (downloaded locally as oracle)
+/reference/
+
+# Build artifacts
+/target/
+/oracle/build/
+
+# Python / OS / Editor
+__pycache__/
+*.pyc
+.DS_Store
+*.swp
+*.swo
+
+# Ephemeral run scratch
+/telemetry/tmp/
