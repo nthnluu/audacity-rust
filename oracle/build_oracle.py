@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Compiles standalone C++ reference oracle binaries directly against Audacity 3.7.9 sources."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+REF = ROOT / "reference" / "audacity"
+COMPAT = ROOT / "oracle" / "compat"
+SHIMS = ROOT / "oracle" / "shims"
+BUILD = ROOT / "oracle" / "build"
+
+
+def detect_macos_sdk_flags() -> list[str]:
+    if sys.platform != "darwin":
+        return []
+    default_sdk = Path("/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk")
+    if default_sdk.exists():
+        return ["-isysroot", str(default_sdk.resolve())]
+    return []
+
+
+def build_audacity_math() -> Path:
+    BUILD.mkdir(parents=True, exist_ok=True)
+    out = BUILD / "oracle_audacity_math"
+    lib_math = REF / "libraries" / "lib-math"
+    lib_util = REF / "libraries" / "lib-utility"
+    cmd = [
+        "clang++",
+        *detect_macos_sdk_flags(),
+        "-std=c++17",
+        "-O2",
+        "-Wno-deprecated-declarations",
+        "-DMATH_API=",
+        "-DUTILITY_API=",
+        f"-I{COMPAT}",
+        f"-I{lib_math}",
+        f"-I{lib_util}",
+        f"-I{SHIMS}",
+        str(SHIMS / "oracle_audacity_math.cpp"),
+        str(lib_math / "Biquad.cpp"),
+        str(lib_math / "EBUR128.cpp"),
+        str(lib_math / "Matrix.cpp"),
+        str(lib_math / "InterpolateAudio.cpp"),
+        str(lib_math / "PitchName.cpp"),
+        str(lib_math / "Dither.cpp"),
+        "-o",
+        str(out),
+    ]
+    print("Compiling C++ reference oracle for audacity-math...")
+    proc = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
+    if proc.returncode != 0:
+        print(proc.stderr)
+        raise SystemExit(proc.returncode)
+    print(f"Built {out.relative_to(ROOT)}")
+    return out
+
+
+BUILDERS = {
+    "audacity-math": build_audacity_math,
+}
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] not in BUILDERS:
+        print(f"Usage: oracle/build_oracle.py <{'|'.join(BUILDERS.keys())}>")
+        sys.exit(2)
+    BUILDERS[sys.argv[1]]()
