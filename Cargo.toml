@@ -4,6 +4,7 @@ members = [
     "crates/audacity-math",
     "crates/audacity-fft",
     "crates/audacity-formats",
+    "crates/audacity-geometry",
 ]
 
 [workspace.package]

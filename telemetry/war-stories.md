@@ -36,3 +36,8 @@ A running log of subtle C++ Audacity 3.7.9 quirks, edge cases, and compiler-depe
 
 - **Discovered during:** Auditing `libraries/lib-string-utils/FromChars.cpp:69-72`
 - **What happened:** `FastStringToInt` checks `if (result > 10)` instead of `if (result > 9)`. Because `':' - '0' == 10`, `FromChars(":", ...)` succeeds and parses `":"` as integer `10` instead of returning `std::errc::invalid_argument`. Our Rust `from_chars_i64` / `from_chars_u64` cleanly enforces ASCII digits `0..=9` while matching all valid and overflow boundary cases across 354/354 tests.
+
+## 7. Fuzzer Catches 1-in-280 C++ `float` vs `double` Promotion in `NumberScale` (`audacity-geometry`)
+
+- **Discovered on:** `fuzz_*_sp2v_24` (after `public_practice` 26/26 and `secret_held_out` 37/37 had ALREADY passed!)
+- **What happened:** In `NumberScale.h`, `hzToMel` writes `1127 * log(1 + hz / 700)` (all integer literals + `float hz`, so C++ selects 32-bit `logf`), and `hzToBark` writes `26.81 * hz / (1960 + hz) - 0.53`, where `(1960 + hz)` is evaluated in 32-bit `float` *before* promoting to `double` for the division by `26.81 * hz`. Our fuzzer caught that 1-ULP difference on a single random Bark coordinate; matching C++'s exact intermediate widths brought `adversarial_fuzz` to 280/280 (100%).

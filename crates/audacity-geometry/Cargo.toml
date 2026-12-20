@@ -1,0 +1,19 @@
+[package]
+name = "audacity-geometry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Timeline zoom/pixel geometry (ZoomInfo), spectrogram/axis frequency scales (NumberScale), and time-frequency selection (SelectedRegion) ported from Audacity 3.7.9."
+
+[dependencies]
+serde_json = { workspace = true, optional = true }
+
+[[bin]]
+name = "audacity-geometry-oracle"
+path = "src/bin/audacity_geometry_oracle.rs"
+required-features = ["oracle-bin"]
+
+[features]
+default = ["oracle-bin"]
+oracle-bin = ["dep:serde_json"]
