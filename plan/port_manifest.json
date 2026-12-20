@@ -1,6 +1,6 @@
 {
   "reference_tag": "Audacity-3.7.9",
-  "generated_at": "2026-12-20T17:59:33.525143+00:00",
+  "generated_at": "2026-12-20T18:18:27.270242+00:00",
   "excluded_scopes": [
     "Audacity Cloud / audio.com sync (lib-cloud-audiocom, lib-network-manager)",
     "Third-party external plugin binaries (Apple AudioUnits, Xfer VSTs, etc.)",
@@ -8,9 +8,9 @@
   ],
   "summary": {
     "total_items": 143,
-    "verified_items": 21,
-    "needs_real_oracle_items": 24,
-    "pending_items": 98
+    "verified_items": 24,
+    "needs_real_oracle_items": 35,
+    "pending_items": 84
   },
   "items": [
     {
@@ -631,8 +631,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/BassTrebleBase.cpp",
       "upstream_loc": 257,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
+      "status": "verified"
     },
     {
       "id": "builtin_effect:ChangePitchBase",
@@ -649,8 +649,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/ChangeSpeedBase.cpp",
       "upstream_loc": 293,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:ChangeTempoBase",
@@ -685,8 +685,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/ContrastBase.cpp",
       "upstream_loc": 95,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:DistortionBase",
@@ -694,8 +694,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/DistortionBase.cpp",
       "upstream_loc": 727,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:DtmfBase",
@@ -703,8 +703,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/DtmfBase.cpp",
       "upstream_loc": 482,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:EchoBase",
@@ -748,8 +748,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/FindClippingBase.cpp",
       "upstream_loc": 205,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:Invert",
@@ -820,8 +820,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/PhaserBase.cpp",
       "upstream_loc": 230,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
+      "status": "verified"
     },
     {
       "id": "builtin_effect:PlotSpectrumBase",
@@ -829,8 +829,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/PlotSpectrumBase.cpp",
       "upstream_loc": 120,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-app/src/dialogs.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:Repair",
@@ -838,7 +838,7 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/Repair.cpp",
       "upstream_loc": 145,
-      "rust_target": "crates/audacity-math/src/interpolate.rs",
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
       "status": "needs_real_oracle"
     },
     {
@@ -946,8 +946,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/WahWahBase.cpp",
       "upstream_loc": 218,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
+      "status": "verified"
     },
     {
       "id": "stock_effect:ShelfFilter",
@@ -991,8 +991,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/StudioFadeOut.ny",
       "upstream_loc": 43,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:adjustable-fade",
@@ -1099,8 +1099,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/noisegate.ny",
       "upstream_loc": 174,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:notch",
@@ -1108,8 +1108,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/notch.ny",
       "upstream_loc": 32,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:pluck",
@@ -1180,8 +1180,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/tremolo.ny",
       "upstream_loc": 57,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage2.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:vocoder",
@@ -1253,8 +1253,8 @@
       "category": "desktop_ui_and_app",
       "stage": 3,
       "description": "Interactive Plot Spectrum FFT frequency-response window",
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-app/src/dialogs.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "ui:preferences_dialog",

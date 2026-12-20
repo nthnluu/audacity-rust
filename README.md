@@ -2,11 +2,11 @@
 
 An open-source (GPLv3) **work-in-progress port** of **Audacity 3.7.9** (excluding Audacity Cloud/audio.com and third-party external plugin binaries) to **100% safe Rust** (`0` `unsafe` blocks), built with strict differential verification against real C++ Audacity 3.7.9.
 
-> **Transparency Note (Honest Scope):** Real Audacity 3.7.9 (excluding cloud/update code) is ~375,000 lines of C++. This repository currently implements **~11,500 lines of safe Rust** across 12 workspace crates:
-> - **8 of 12 crates are genuinely verified against real Audacity 3.7.9** (zero fake C++ shims!):
+> **Transparency Note (Honest Scope):** Real Audacity 3.7.9 (excluding cloud/update code) is ~375,000 lines of C++. This repository currently implements **~13,000 lines of safe Rust** across 12 workspace crates:
+> - **9 of 12 crates are genuinely verified against real Audacity 3.7.9** (zero fake C++ shims!):
 >   - **4 core crates + `Reverb_libSoX`** verified against unmodified C++ Audacity 3.7.9 source code (`1,628+` differential public/hidden/fuzz cases, **1.6x–6.7x faster** than C++ `-O2`).
->   - **4 engine crates (`project`, `tracks`, `mixer`, `commands`)** verified directly against the **real Audacity 3.7.9 binary** (`evals/real_audacity_suite.py`): **0.00 bit-exact 2-way `.aup3` round-trips** (real Audacity opens Rust `.aup3` & Rust opens real Audacity `.aup3`) and **200–291 dB SNR** across multi-track mixing, fades, amplify, invert, silence, reverse, and normalize.
-> - **4 crates** (`io`, `effects` remaining ~50 built-in/stock effects, `paint`, `app` UI) are in progress toward the full [`plan/port_manifest.json`](plan/port_manifest.json) inventory (**143** real Audacity libraries, 35 built-in C++ effects, 28 stock bundled effects, live recording, and UI subsystems).
+>   - **5 engine & effects crates (`project`, `tracks`, `mixer`, `effects`, `commands`)** verified directly against the **real Audacity 3.7.9 binary** (`evals/real_audacity_suite.py`): **0.00 bit-exact 2-way `.aup3` round-trips**, **0.00 bit-exact Bass & Treble, Phaser, Wahwah, and Stereo Mix & Render**, **143.65 dB SNR on `Reverb_libSoX`**, and **211–291 dB SNR** across fades, amplify, invert, silence, reverse, and normalize.
+> - **3 crates** (`io` codecs, `paint`, `app` UI) are in active Stage 2/3 parity work toward the full [`plan/port_manifest.json`](plan/port_manifest.json) inventory (**143** real Audacity libraries, 35 built-in C++ effects, 28 stock bundled effects, live recording, and UI subsystems).
 
 ## Launch the Desktop App (WIP)
 
@@ -35,12 +35,12 @@ cargo run --release -p audacity-app -- --macro my_macro.txt --save out.aup3 --ex
 | P2 | [`audacity-tracks`](crates/audacity-tracks) | **verified** | `real_audacity_app` (211–291 dB SNR vs real Audacity 3.7.9) | — |
 | P2 | [`audacity-mixer`](crates/audacity-mixer) | **verified** | `real_audacity_app` (0.00 bit-exact stereo pan/gain mix vs real Audacity 3.7.9) | — |
 | P2 | [`audacity-io`](crates/audacity-io) | `needs_real_oracle` | WAV/Symphonia codecs + live `cpal` playback & microphone recording; awaiting real Audacity WAV/FLAC/MP3 oracle | — |
-| P3 | [`audacity-effects`](crates/audacity-effects) | `needs_real_oracle` | `Reverb_libSoX.h` (upstream C++, **4.55x**) + Amplify/Normalize/Fade/Invert/Reverse/Tone/Silence verified; remaining built-in & stock effects in Stage 2 | — |
+| P3 | [`audacity-effects`](crates/audacity-effects) | **verified** | `real_audacity_app` (0.00 bit-exact Bass & Treble / Phaser / Wahwah, 143.65 dB Reverb vs real Audacity 3.7.9) | — |
 | P4 | [`audacity-commands`](crates/audacity-commands) | **verified** | `real_audacity_app` (end-to-end macro & `.aup3` parity vs real Audacity 3.7.9) | — |
 | P4 | [`audacity-paint`](crates/audacity-paint) | `needs_real_oracle` | Awaiting real upstream paint verification | — |
-| P4 | [`audacity-app`](crates/audacity-app) | `needs_real_oracle` | Native `egui`/`eframe` GUI (Audacity light theme, icons, meters, live mic recording) — Stage 3 UI parity in progress | — |
+| P4 | [`audacity-app`](crates/audacity-app) | `needs_real_oracle` | Native `egui`/`eframe` GUI (Audacity light theme, live playback/recording VU meters, live recording waveform, Audio Setup, Plot Spectrum, drag-and-drop) | — |
 
-See **[PARITY_REPORT.md](PARITY_REPORT.md)** and **[plan/port_manifest.json](plan/port_manifest.json)** (`21 / 143` real subsystems/effects verified so far) for full item-by-item tracking.
+See **[PARITY_REPORT.md](PARITY_REPORT.md)** and **[plan/port_manifest.json](plan/port_manifest.json)** (`24 / 143` real subsystems/effects verified so far) for full item-by-item tracking.
 
 ## Verification Methodology (Zero Fake Oracles)
 

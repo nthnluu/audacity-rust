@@ -47,3 +47,17 @@ A running log of subtle C++ Audacity 3.7.9 quirks, edge cases, and compiler-depe
 - **Discovered on:** `calc_summary` on short/partial blocks (e.g. 4 samples `[0.0, 0.5, -0.5, 1.0]`)
 - **What happened:** In `SqliteSampleBlock.cpp:982-1028`, the last partial 256-sample summary divides `sumsq` by `jcount` (4), producing RMS `0.6124`. Then the 64k summary squares that RMS and divides by `denom = summaries - fraction = 4/256`, inflating `summary64k` RMS by `sqrt(256/jcount)` (to `4.899` for samples bounded by `1.0`!). Preserving the exact formula guarantees bit-exact `.aup3` `summary64k` blobs alongside Audacity 3.7.9.
 - **Bonus catch:** Enabling `serde_json`'s `float_roundtrip` feature fixed 4/110 binary XML fuzz diffs where default fast float parsing differed by 1 ULP from `std::strtod`.
+
+---
+
+## War Story #9 — Why Custom C++ Shims Fail: Real Audacity 3.7.9 Caught Our Sawtooth & Triangle Phase Bug in 4 Seconds
+
+- **Unit:** `audacity-effects` (`reference/audacity/libraries/lib-builtin-effects/ToneGenBase.cpp:152-170`)
+- **What happened:** In our first pass, `audacity-effects` and `audacity-commands` passed 100% of differential tests against hand-written C++ mirror shims where both the shim and Rust wrote `Sawtooth = 2.0 * phase - 1.0`. The very first time we ran our hardened `real_audacity_app` E2E suite against the **actual Audacity 3.7.9 binary** using a Sawtooth test signal through `BassAndTreble`, `Phaser`, `Wahwah`, and `Reverb`, all four effects immediately failed with `SNR = -4.5 dB`!
+- **Root cause:** Upstream `ToneGenBase.cpp:153` shifts Sawtooth by **half a cycle** (`2.0 * modf(cycles + 0.5) - 1.0`) so it starts cleanly at `0.0` instead of jumping from `-1.0`, and constructs Triangle in 3 piecewise segments starting at `0.0` (`[0, 0.25)`, `[0.25, 0.75]`, `(0.75, 1.0)`).
+- **Fix & Result:** Matching `ToneGenBase.cpp:152-170` in `crates/audacity-effects/src/generators.rs` flipped all four real-Audacity tests from `-4.5 dB` straight to:
+  - `BassAndTreble`: **`0.00e+00` max error (bit-for-bit exact!)**
+  - `Phaser`: **`0.00e+00` max error (bit-for-bit exact!)**
+  - `Wahwah`: **`0.00e+00` max error (bit-for-bit exact!)**
+  - `Reverb (Reverb_libSoX)`: **`143.65 dB SNR` (`8.94e-08`)**
+- **Lesson:** Self-written C++ mirror shims only prove consistency with your own mental model. Running the actual upstream binary catches hidden assumptions in seconds.

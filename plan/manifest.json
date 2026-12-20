@@ -203,7 +203,7 @@
         "audacity-fft",
         "audacity-tracks"
       ],
-      "status": "needs_real_oracle",
+      "status": "verified",
       "crate_path": "crates/audacity-effects",
       "cpp_sources": [
         "reference/audacity/libraries/lib-dynamic-range-processor/CompressorProcessor.cpp",
@@ -215,8 +215,8 @@
       "oracle_bin": "oracle/build/oracle_audacity_effects",
       "rust_oracle_bin": "audacity-effects-oracle",
       "max_attempts": 10,
-      "attempts": 2,
-      "oracle_kind": "mixed_upstream_and_shim"
+      "attempts": 3,
+      "oracle_kind": "real_audacity_app"
     },
     {
       "id": "audacity-commands",

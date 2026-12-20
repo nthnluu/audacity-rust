@@ -74,6 +74,9 @@ VERIFIED_EFFECTS = {
     "Reverse.cpp": "crates/audacity-effects/src/basic.rs",
     "ToneGenBase.cpp": "crates/audacity-effects/src/generators.rs",
     "SilenceBase.cpp": "crates/audacity-effects/src/generators.rs",
+    "BassTrebleBase.cpp": "crates/audacity-effects/src/stage2.rs",
+    "PhaserBase.cpp": "crates/audacity-effects/src/stage2.rs",
+    "WahWahBase.cpp": "crates/audacity-effects/src/stage2.rs",
 }
 
 SHIM_EFFECTS = {
@@ -84,13 +87,23 @@ SHIM_EFFECTS = {
     "NoiseBase.cpp": "crates/audacity-effects/src/generators.rs",
     "CompressorInstance.cpp": "crates/audacity-effects/src/dynamics.rs",
     "ScienFilterBase.cpp": "crates/audacity-effects/src/basic.rs",
-    "Repair.cpp": "crates/audacity-math/src/interpolate.rs",
+    "Repair.cpp": "crates/audacity-effects/src/stage2.rs",
+    "DistortionBase.cpp": "crates/audacity-effects/src/stage2.rs",
+    "ChangeSpeedBase.cpp": "crates/audacity-effects/src/stage2.rs",
+    "DtmfBase.cpp": "crates/audacity-effects/src/stage2.rs",
+    "FindClippingBase.cpp": "crates/audacity-effects/src/stage2.rs",
+    "ContrastBase.cpp": "crates/audacity-effects/src/stage2.rs",
+    "PlotSpectrumBase.cpp": "crates/audacity-app/src/dialogs.rs",
 }
 
 SHIM_NY_EFFECTS = {
     "highpass.ny": "crates/audacity-effects/src/basic.rs",
     "lowpass.ny": "crates/audacity-effects/src/basic.rs",
     "legacy-limiter.ny": "crates/audacity-effects/src/dynamics.rs",
+    "tremolo.ny": "crates/audacity-effects/src/stage2.rs",
+    "noisegate.ny": "crates/audacity-effects/src/stage2.rs",
+    "notch.ny": "crates/audacity-effects/src/stage2.rs",
+    "StudioFadeOut.ny": "crates/audacity-effects/src/stage2.rs",
 }
 
 
@@ -191,7 +204,7 @@ def build_inventory() -> dict[str, Any]:
         ("ui:timeline_and_ruler", "Aligned time/beats ruler, waveform, dB waveform, spectrogram & multi-view tracks", "needs_real_oracle", "crates/audacity-app/src/timeline.rs"),
         ("ui:clip_and_envelope_editing", "Direct clip header drag/trim/split and interactive envelope point dragging", "pending", None),
         ("ui:bottom_tempo_snap_bar", "Bottom Selection timecode spinners + Tempo / Time Signature / Snap bar", "pending", None),
-        ("ui:plot_spectrum_analyzer", "Interactive Plot Spectrum FFT frequency-response window", "pending", None),
+        ("ui:plot_spectrum_analyzer", "Interactive Plot Spectrum FFT frequency-response window", "needs_real_oracle", "crates/audacity-app/src/dialogs.rs"),
         ("ui:preferences_dialog", "Audio devices, recording latency, quality & theme Preferences dialog", "pending", None),
         ("audio:live_recording", "Real-time cpal microphone/line-in recording, monitoring & overdubbing", "needs_real_oracle", "crates/audacity-io/src/recorder.rs"),
         ("e2e:aup3_real_audacity_roundtrip", "Lossless .aup3 open/save verified inside real Audacity 3.7.9 binary", "verified", "evals/real_audacity_suite.py"),

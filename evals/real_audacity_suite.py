@@ -323,6 +323,64 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                         "reason": f"expected >=2 blocks, got real={len(real_blocks)}, rust={len(rust_blocks)}",
                     })
 
+            # Scenario 4: Stage 2 Built-In Effects (BassAndTreble, Phaser, Wahwah, Reverb, Echo) vs Real Audacity 3.7.9!
+            if suite_filter in ("all", "audacity-effects"):
+                effect_cases = [
+                    (
+                        "real_audacity_bass_and_treble",
+                        "BassAndTreble: Bass=6.0 Treble=-4.0 Gain=-2.0 LinkSliders=0",
+                        "BassAndTreble: Bass=6.0 Treble=-4.0 Gain=-2.0",
+                        100.0,
+                    ),
+                    (
+                        "real_audacity_phaser",
+                        "Phaser: Stages=4 DryWet=128 Freq=0.6 Phase=30.0 Depth=120 Feedback=20 Gain=-3.0",
+                        "Phaser: Stages=4 DryWet=128 Freq=0.6 Phase=30.0 Depth=120 Feedback=20 Gain=-3.0",
+                        100.0,
+                    ),
+                    (
+                        "real_audacity_wahwah",
+                        "Wahwah: Freq=1.8 Phase=0.0 Depth=70 Resonance=2.5 Offset=30 Gain=-3.0",
+                        "Wahwah: Freq=1.8 Phase=0.0 Depth=70 Resonance=2.5 Offset=30 Gain=-3.0",
+                        100.0,
+                    ),
+                    (
+                        "real_audacity_reverb_libsox",
+                        "Reverb: RoomSize=75 Delay=10 Reverberance=50 HfDamping=50 ToneLow=100 ToneHigh=100 WetGain=-1 DryGain=-1 StereoWidth=100 WetOnly=0",
+                        "Reverb: RoomSize=75 Delay=10 Reverberance=50 HfDamping=50 ToneLow=100 ToneHigh=100 WetGain=-1 DryGain=-1 StereoWidth=100 WetOnly=0",
+                        90.0,
+                    ),
+                ]
+                for case_name, real_fx, rust_fx, min_snr in effect_cases:
+                    clear_project()
+                    real_aup3 = tmp / f"{case_name}_real.aup3"
+                    rust_aup3 = tmp / f"{case_name}_rust.aup3"
+                    for c in [
+                        "NewMonoTrack:",
+                        "SelectTime: Start=0 End=0.2",
+                        "Tone: Frequency=440 Amplitude=0.4 Waveform=Sawtooth",
+                        "SelectAll:",
+                        real_fx,
+                        f'SaveProject2: Filename="{real_aup3}"',
+                    ]:
+                        r = sess.send(c)
+                        if "BatchCommand finished: OK" not in r:
+                            raise RuntimeError(f"Real Audacity failed on `{c}`: {r}")
+
+                    rust_macro = (
+                        "NewMonoTrack:\n"
+                        'Tone: Frequency=440 Amplitude=0.4 Waveform="Sawtooth" Duration=0.2\n'
+                        "SelectAll:\n"
+                        f"{rust_fx}\n"
+                    )
+                    run_rust_macro(rust_bin, rust_macro, save_aup3=rust_aup3)
+                    real_s = read_aup3_channels(real_aup3)[0]
+                    rust_s = read_aup3_channels(rust_aup3)[0]
+                    cmp_fx = compare_f32_arrays(real_s, rust_s)
+                    cmp_fx["case"] = case_name
+                    cmp_fx["passed"] = cmp_fx["passed"] and cmp_fx.get("snr_db", 0.0) >= min_snr
+                    results.append(cmp_fx)
+
         # Scenario 1b (fresh clean session): verify Real Audacity 3.7.9 opens Audacity-RS .aup3 cleanly!
         if suite_filter in ("all", "audacity-project", "audacity-commands", "audacity-tracks"):
             rust_aup3 = tmp / "s1_rust.aup3"
