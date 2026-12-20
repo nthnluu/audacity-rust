@@ -579,6 +579,128 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                         'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.2\nSelectAll:\nChangeSpeed: Percentage=50\n',
                         65.0,
                     ),
+                    (
+                        "real_audacity_clip_fix",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.15",
+                            "Tone: Frequency=440 Amplitude=0.98 Waveform=Sine",
+                            "SelectAll:",
+                            "ClipFix: threshold=95 gain=-9",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.98 Waveform="Sine" Duration=0.15\nSelectAll:\nClipFix: THRESHOLD=95 GAIN=-9\n',
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_crossfade_clips",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.2",
+                            "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                            "SelectAll:",
+                            "CrossfadeClips:",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.2\nSelectAll:\nCrossfadeClips:\n',
+                        115.0,
+                    ),
+                    (
+                        "real_audacity_crossfade_tracks_linear",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.2",
+                            "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.2",
+                            "Tone: Frequency=660 Amplitude=0.5 Waveform=Sine",
+                            "SelectAll:",
+                            'CrossfadeTracks: type="ConstantGain" curve=0 direction="OutIn"',
+                            "MixAndRender:",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.2\nNewMonoTrack:\nTone: Frequency=660 Amplitude=0.5 Waveform="Sine" Duration=0.2\nSelectAll:\nCrossfadeTracks: TYPE="ConstantGain"\nMixAndRender:\n',
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_crossfade_tracks_power1",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.2",
+                            "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.2",
+                            "Tone: Frequency=660 Amplitude=0.5 Waveform=Sine",
+                            "SelectAll:",
+                            'CrossfadeTracks: type="ConstantPower1" curve=0 direction="OutIn"',
+                            "MixAndRender:",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.2\nNewMonoTrack:\nTone: Frequency=660 Amplitude=0.5 Waveform="Sine" Duration=0.2\nSelectAll:\nCrossfadeTracks: TYPE="ConstantPower1"\nMixAndRender:\n',
+                        115.0,
+                    ),
+                    (
+                        "real_audacity_spectral_edit_multi",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.2",
+                            "Tone: Frequency=440 Amplitude=0.4 Waveform=Sawtooth",
+                            "SelectAll:",
+                            "SetTrackVisuals: Display=Spectrogram SpecPrefs=0",
+                            "SelectFrequencies: High=2000 Low=500",
+                            "SpectralEditMultiTool:",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.4 Waveform="Sawtooth" Duration=0.2\nSelectAll:\nSpectralEditMulti: Low=500 High=2000\n',
+                        130.0,
+                    ),
+                    (
+                        "real_audacity_spectral_edit_parametric_eq",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.2",
+                            "Tone: Frequency=440 Amplitude=0.4 Waveform=Sawtooth",
+                            "SelectAll:",
+                            "SetTrackVisuals: Display=Spectrogram SpecPrefs=0",
+                            "SelectFrequencies: High=2000 Low=500",
+                            "SpectralEditParametricEq: CONTROL-GAIN=-6",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.4 Waveform="Sawtooth" Duration=0.2\nSelectAll:\nSpectralEditParametricEQ: Low=500 High=2000 Gain=-6\n',
+                        130.0,
+                    ),
+                    (
+                        "real_audacity_spectral_edit_shelves",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.2",
+                            "Tone: Frequency=440 Amplitude=0.4 Waveform=Sawtooth",
+                            "SelectAll:",
+                            "SetTrackVisuals: Display=Spectrogram SpecPrefs=0",
+                            "SelectFrequencies: High=2000 Low=500",
+                            "SpectralEditShelves: CONTROL-GAIN=-6",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.4 Waveform="Sawtooth" Duration=0.2\nSelectAll:\nSpectralEditShelves: Low=500 High=2000 Gain=-6\n',
+                        130.0,
+                    ),
+                    (
+                        "real_audacity_legacy_compressor_rms",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.25",
+                            "Tone: Frequency=440 Amplitude=0.5 Waveform=Sawtooth",
+                            "SelectAll:",
+                            "LegacyCompressor: Threshold=-12 NoiseFloor=-40 Ratio=3 AttackTime=0.2 ReleaseTime=1 Normalize=False UsePeak=False",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sawtooth" Duration=0.25\nSelectAll:\nLegacyCompressor: Threshold=-12 NoiseFloor=-40 Ratio=3 AttackTime=0.2 ReleaseTime=1 Normalize=False UsePeak=False\n',
+                        180.0,
+                    ),
+                    (
+                        "real_audacity_legacy_compressor_peak_norm",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.25",
+                            "Tone: Frequency=440 Amplitude=0.5 Waveform=Sawtooth",
+                            "SelectAll:",
+                            "LegacyCompressor: Threshold=-12 NoiseFloor=-40 Ratio=3 AttackTime=0.2 ReleaseTime=1 Normalize=True UsePeak=True",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sawtooth" Duration=0.25\nSelectAll:\nLegacyCompressor: Threshold=-12 NoiseFloor=-40 Ratio=3 AttackTime=0.2 ReleaseTime=1 Normalize=True UsePeak=True\n',
+                        180.0,
+                    ),
                 ]
                 for case_name, real_cmds, rust_macro, min_snr in extra_fx_cases:
                     clear_project()
@@ -595,6 +717,42 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                     cmp_fx["case"] = case_name
                     cmp_fx["passed"] = cmp_fx["passed"] and cmp_fx.get("snr_db", 0.0) >= min_snr
                     results.append(cmp_fx)
+
+                # Multi-track AutoDuck (shared 2-track .aup3 input -> bit-exact comparison!)
+                clear_project()
+                ad_in = tmp / "autoduck_in.aup3"
+                ad_real = tmp / "autoduck_real.aup3"
+                ad_rust = tmp / "autoduck_rust.aup3"
+                for c in [
+                    "NewMonoTrack:",
+                    "SelectTime: Start=0 End=0.5",
+                    "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                    "NewMonoTrack:",
+                    "SelectTime: Start=0.15 End=0.35",
+                    "Tone: Frequency=220 Amplitude=0.5 Waveform=Sine",
+                    "SelectTime: Start=0 End=0.5",
+                    "SelectTracks: Track=1 TrackCount=1 Mode=Set",
+                    "MixAndRender:",
+                    f'SaveProject2: Filename="{ad_in}"',
+                    "SelectTracks: Track=0 TrackCount=1 Mode=Set",
+                    "SelectTime: Start=0 End=0.5",
+                    "AutoDuck: DuckAmountDb=-12 InnerFadeDownLen=0 InnerFadeUpLen=0 MaximumPause=0.1 OuterFadeDownLen=0.05 OuterFadeUpLen=0.05 ThresholdDb=-30",
+                    f'SaveProject2: Filename="{ad_real}"',
+                ]:
+                    r = sess.send(c)
+                    if "BatchCommand finished: OK" not in r:
+                        raise RuntimeError(f"Real Audacity failed on AutoDuck `{c}`: {r}")
+                run_rust_macro(
+                    rust_bin,
+                    f'LoadAup3: Filename="{ad_in}"\n'
+                    "SelectAll:\n"
+                    "AutoDuck: DuckAmountDb=-12 InnerFadeDownLen=0 InnerFadeUpLen=0 MaximumPause=0.1 OuterFadeDownLen=0.05 OuterFadeUpLen=0.05 ThresholdDb=-30\n",
+                    save_aup3=ad_rust,
+                )
+                cmp_ad = compare_f32_arrays(read_aup3_channels(ad_real)[0], read_aup3_channels(ad_rust)[0])
+                cmp_ad["case"] = "real_audacity_auto_duck"
+                cmp_ad["passed"] = cmp_ad["passed"] and cmp_ad.get("snr_db", 0.0) >= 140.0
+                results.append(cmp_ad)
 
             # Scenario 5: Real 2-Way Codec Interop (WAV Float32, WAV PCM16, Big-Endian AIFF) vs Real Audacity 3.7.9!
             if suite_filter in ("all", "audacity-io", "audacity-app"):
@@ -629,9 +787,10 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                 cmp_r2u["passed"] = cmp_r2u["passed"] and cmp_r2u.get("max_abs_err", 1.0) == 0.0
                 results.append(cmp_r2u)
 
-                # 5b. Rust ExportWav (Float32 & PCM16) + ExportAiff + ExportFlac (16/24-bit) -> Real Audacity Import2
+                # 5b. Rust ExportWav (Float32, PCM24 & PCM16) + ExportAiff + ExportFlac (16/24-bit) -> Real Audacity Import2
                 rust_src_aup3 = tmp / "io_rust_src.aup3"
                 rust_wav_f32 = tmp / "io_rust_f32.wav"
+                rust_wav_i24 = tmp / "io_rust_i24.wav"
                 rust_wav_i16 = tmp / "io_rust_i16.wav"
                 rust_aiff = tmp / "io_rust.aiff"
                 rust_flac24 = tmp / "io_rust_24.flac"
@@ -641,6 +800,7 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                     "NewMonoTrack:\n"
                     'Tone: Frequency=330 Amplitude=0.5 Waveform="Sine" Duration=0.15\n'
                     f'ExportWav: Filename="{rust_wav_f32}" Format="Float32"\n'
+                    f'ExportWav: Filename="{rust_wav_i24}" Format="Pcm24"\n'
                     f'ExportWav: Filename="{rust_wav_i16}" Format="Pcm16"\n'
                     f'ExportAiff: Filename="{rust_aiff}"\n'
                     f'ExportFlac: Filename="{rust_flac24}" Bits=24\n'
@@ -651,6 +811,7 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
 
                 for case_name, fpath, min_snr, exact in [
                     ("io_rust_export_wav_f32_to_real_import", rust_wav_f32, 180.0, True),
+                    ("io_rust_export_wav_pcm24_to_real_import", rust_wav_i24, 130.0, False),
                     ("io_rust_export_wav_pcm16_to_real_import", rust_wav_i16, 88.0, False),
                     ("io_rust_export_aiff_to_real_import", rust_aiff, 88.0, False),
                     ("io_rust_export_flac24_to_real_import", rust_flac24, 130.0, False),
