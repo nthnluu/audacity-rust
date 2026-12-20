@@ -6,6 +6,7 @@ members = [
     "crates/audacity-formats",
     "crates/audacity-geometry",
     "crates/audacity-project",
+    "crates/audacity-tracks",
 ]
 
 [workspace.package]

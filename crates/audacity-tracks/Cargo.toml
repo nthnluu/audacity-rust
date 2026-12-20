@@ -1,0 +1,19 @@
+[package]
+name = "audacity-tracks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Audacity 3.7.9 track data model: piecewise-linear/exponential Envelope, WaveClip, WaveTrack editing (split/join/cut/copy/paste/silence/trim), and LabelTrack."
+
+[dependencies]
+serde_json = { workspace = true, optional = true }
+
+[[bin]]
+name = "audacity-tracks-oracle"
+path = "src/bin/audacity_tracks_oracle.rs"
+required-features = ["oracle-bin"]
+
+[features]
+default = ["oracle-bin"]
+oracle-bin = ["dep:serde_json"]

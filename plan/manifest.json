@@ -131,7 +131,7 @@
         "audacity-math",
         "audacity-project"
       ],
-      "status": "pending",
+      "status": "verified",
       "crate_path": "crates/audacity-tracks",
       "cpp_sources": [
         "reference/audacity/libraries/lib-wave-track/WaveTrack.cpp",
@@ -142,7 +142,7 @@
       "oracle_bin": "oracle/build/oracle_audacity_tracks",
       "rust_oracle_bin": "audacity-tracks-oracle",
       "max_attempts": 10,
-      "attempts": 0
+      "attempts": 1
     },
     {
       "id": "audacity-mixer",
