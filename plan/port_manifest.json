@@ -1,6 +1,6 @@
 {
   "reference_tag": "Audacity-3.7.9",
-  "generated_at": "2026-12-20T19:34:02.730996+00:00",
+  "generated_at": "2026-12-20T20:59:42.213372+00:00",
   "excluded_scopes": [
     "Audacity Cloud / audio.com sync (lib-cloud-audiocom, lib-network-manager)",
     "Third-party external plugin binaries (Apple AudioUnits, Xfer VSTs, etc.)",
@@ -8,8 +8,8 @@
   ],
   "summary": {
     "total_items": 143,
-    "verified_items": 39,
-    "needs_real_oracle_items": 72,
+    "verified_items": 44,
+    "needs_real_oracle_items": 67,
     "pending_items": 32
   },
   "items": [
@@ -650,7 +650,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/ChangeSpeedBase.cpp",
       "upstream_loc": 293,
       "rust_target": "crates/audacity-effects/src/stage2.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:ChangeTempoBase",
@@ -911,7 +911,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/StereoToMono.cpp",
       "upstream_loc": 162,
       "rust_target": "crates/audacity-commands/src/session.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:TimeScaleBase",
@@ -1001,7 +1001,7 @@
       "upstream_path": "reference/audacity/plug-ins/adjustable-fade.ny",
       "upstream_loc": 211,
       "rust_target": "crates/audacity-effects/src/stage3.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:beat",
@@ -1046,7 +1046,7 @@
       "upstream_path": "reference/audacity/plug-ins/delay.ny",
       "upstream_loc": 139,
       "rust_target": "crates/audacity-effects/src/stage3.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:equalabel",
@@ -1082,7 +1082,7 @@
       "upstream_path": "reference/audacity/plug-ins/legacy-limiter.ny",
       "upstream_loc": 135,
       "rust_target": "crates/audacity-effects/src/dynamics.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:lowpass",

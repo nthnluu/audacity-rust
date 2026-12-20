@@ -97,13 +97,14 @@ VERIFIED_EFFECTS = {
     "WahWahBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "DistortionBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "Repair.cpp": "crates/audacity-effects/src/stage2.rs",
+    "ChangeSpeedBase.cpp": "crates/audacity-effects/src/stage2.rs",
+    "StereoToMono.cpp": "crates/audacity-commands/src/session.rs",
 }
 
 SHIM_EFFECTS = {
     "NoiseBase.cpp": "crates/audacity-effects/src/generators.rs",
     "CompressorInstance.cpp": "crates/audacity-effects/src/dynamics.rs",
     "ScienFilterBase.cpp": "crates/audacity-effects/src/basic.rs",
-    "ChangeSpeedBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "DtmfBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "FindClippingBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "ContrastBase.cpp": "crates/audacity-effects/src/stage2.rs",
@@ -115,7 +116,6 @@ SHIM_EFFECTS = {
     "ChangePitchBase.cpp": "crates/audacity-effects/src/stage3.rs",
     "ChangeTempoBase.cpp": "crates/audacity-effects/src/stage3.rs",
     "AutoDuckBase.cpp": "crates/audacity-effects/src/stage3.rs",
-    "StereoToMono.cpp": "crates/audacity-commands/src/session.rs",
     "LegacyCompressorBase.cpp": "crates/audacity-effects/src/stage4.rs",
     "TimeScaleBase.cpp": "crates/audacity-effects/src/stage4.rs",
     "SBSMSBase.cpp": "crates/audacity-effects/src/stage4.rs",
@@ -129,13 +129,13 @@ VERIFIED_NY_EFFECTS = {
     "tremolo.ny": "crates/audacity-effects/src/stage2.rs",
     "StudioFadeOut.ny": "crates/audacity-effects/src/stage2.rs",
     "ShelfFilter.ny": "crates/audacity-effects/src/stage4.rs",
+    "adjustable-fade.ny": "crates/audacity-effects/src/stage3.rs",
+    "delay.ny": "crates/audacity-effects/src/stage3.rs",
+    "legacy-limiter.ny": "crates/audacity-effects/src/dynamics.rs",
 }
 
 SHIM_NY_EFFECTS = {
-    "legacy-limiter.ny": "crates/audacity-effects/src/dynamics.rs",
     "noisegate.ny": "crates/audacity-effects/src/stage2.rs",
-    "delay.ny": "crates/audacity-effects/src/stage3.rs",
-    "adjustable-fade.ny": "crates/audacity-effects/src/stage3.rs",
     "crossfadeclips.ny": "crates/audacity-effects/src/stage3.rs",
     "clipfix.ny": "crates/audacity-effects/src/stage3.rs",
     "vocoder.ny": "crates/audacity-effects/src/stage3.rs",

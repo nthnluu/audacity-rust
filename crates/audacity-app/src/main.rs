@@ -54,6 +54,8 @@ fn run_headless_macro(
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut macro_path: Option<PathBuf> = None;
+    let mut journey_path: Option<PathBuf> = None;
+    let mut screenshot_path: Option<PathBuf> = None;
     let mut save_path: Option<PathBuf> = None;
     let mut export_path: Option<PathBuf> = None;
     let mut open_file: Option<PathBuf> = None;
@@ -68,6 +70,14 @@ fn main() -> eframe::Result<()> {
             }
             "--macro" if i + 1 < args.len() => {
                 macro_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--journey" if i + 1 < args.len() => {
+                journey_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--screenshot" if i + 1 < args.len() => {
+                screenshot_path = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--save" if i + 1 < args.len() => {
@@ -129,6 +139,14 @@ fn main() -> eframe::Result<()> {
                 } else {
                     app.dispatch(Command::ImportAudio { path });
                 }
+            }
+            if let Some(jpath) = journey_path {
+                if let Ok(script) = std::fs::read_to_string(&jpath) {
+                    app.apply_journey_script(&script);
+                }
+            }
+            if let Some(spath) = screenshot_path {
+                app.set_screenshot_capture(spath);
             }
             Ok(Box::new(app))
         }),

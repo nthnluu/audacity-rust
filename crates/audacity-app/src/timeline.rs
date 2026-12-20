@@ -102,7 +102,7 @@ fn format_ruler_tick(sec: f64, step: f64) -> String {
         let mins = (s / 60.0).floor() as u64;
         let rem = s - (mins as f64) * 60.0;
         format!("{mins}:{rem:04.1}")
-    } else if step < 0.1 {
+    } else if step < 0.1 || (step * 10.0 - (step * 10.0).round()).abs() > 1e-4 {
         format!("{s:.2}")
     } else {
         format!("{s:.1}")
@@ -118,6 +118,7 @@ pub fn draw_time_ruler(
     playhead: f64,
     selection: SelectedRegion,
     looping: bool,
+    has_tracks: bool,
     ruler_mode: RulerMode,
     tempo_bpm: f32,
     time_sig_num: u8,
@@ -170,24 +171,33 @@ pub fn draw_time_ruler(
         }
     });
 
-    let (bg, border, tick_col, text_col) = if light_theme {
+    let (bg, border, tick_col, minor_col, text_col) = if light_theme {
         (
-            Color32::from_rgb(238, 240, 244),
-            Color32::from_rgb(185, 190, 200),
-            Color32::from_rgb(90, 96, 110),
-            Color32::from_rgb(45, 50, 60),
+            Color32::from_rgb(235, 236, 240),
+            Color32::from_rgb(188, 192, 200),
+            Color32::from_rgb(76, 82, 96),
+            Color32::from_rgb(156, 162, 174),
+            Color32::from_rgb(40, 44, 54),
         )
     } else {
         (
             Color32::from_rgb(30, 32, 38),
             Color32::from_rgb(65, 70, 82),
             Color32::from_rgb(160, 170, 190),
+            Color32::from_rgb(90, 96, 112),
             Color32::from_rgb(195, 205, 220),
         )
     };
 
     let painter = ui.painter_at(full_rect);
     painter.rect_filled(full_rect, 0.0, bg);
+    painter.line_segment(
+        [
+            Pos2::new(full_rect.left(), full_rect.top()),
+            Pos2::new(full_rect.right(), full_rect.top()),
+        ],
+        Stroke::new(1.0_f32, border),
+    );
     painter.line_segment(
         [
             Pos2::new(ruler_rect.left(), full_rect.top()),
@@ -202,6 +212,72 @@ pub fn draw_time_ruler(
         ],
         Stroke::new(1.0_f32, border),
     );
+
+    // Far-left Timeline Options gear button (matching Audacity 3.7.9 ruler gutter)
+    let gear_center = Pos2::new(full_rect.left() + 14.0, full_rect.center().y);
+    let gear_rect = Rect::from_center_size(gear_center, Vec2::splat(18.0));
+    let gear_resp = ui
+        .interact(gear_rect, ui.id().with("ruler_gear"), Sense::click())
+        .on_hover_text("Timeline Options");
+    if gear_resp.clicked() {
+        events.set_ruler_mode = Some(if ruler_mode == RulerMode::MinutesAndSeconds {
+            RulerMode::BeatsAndMeasures
+        } else {
+            RulerMode::MinutesAndSeconds
+        });
+    }
+    painter.circle_stroke(gear_center, 4.2, Stroke::new(1.4_f32, tick_col));
+    painter.circle_filled(gear_center, 1.4, tick_col);
+    for tooth in 0..6 {
+        let ang = (tooth as f32) * std::f32::consts::TAU / 6.0;
+        let p0 = Pos2::new(
+            gear_center.x + ang.cos() * 4.2,
+            gear_center.y + ang.sin() * 4.2,
+        );
+        let p1 = Pos2::new(
+            gear_center.x + ang.cos() * 6.2,
+            gear_center.y + ang.sin() * 6.2,
+        );
+        painter.line_segment([p0, p1], Stroke::new(1.3_f32, tick_col));
+    }
+
+    // Active time-selection band highlighted directly on the ruler
+    if !selection.is_point() {
+        let sx0 = (ruler_rect.left() + zoom.time_to_position(selection.t0(), 0) as f32)
+            .clamp(ruler_rect.left(), ruler_rect.right());
+        let sx1 = (ruler_rect.left() + zoom.time_to_position(selection.t1(), 0) as f32)
+            .clamp(ruler_rect.left(), ruler_rect.right());
+        if sx1 > sx0 {
+            let sel_fill = if light_theme {
+                Color32::from_rgba_unmultiplied(88, 142, 224, 54)
+            } else {
+                Color32::from_rgba_unmultiplied(90, 150, 235, 68)
+            };
+            painter.rect_filled(
+                Rect::from_min_max(
+                    Pos2::new(sx0, ruler_rect.top() + 1.0),
+                    Pos2::new(sx1, ruler_rect.bottom() - 1.0),
+                ),
+                0.0,
+                sel_fill,
+            );
+            let edge_col = Color32::from_rgb(66, 122, 212);
+            painter.line_segment(
+                [
+                    Pos2::new(sx0, ruler_rect.top()),
+                    Pos2::new(sx0, ruler_rect.bottom()),
+                ],
+                Stroke::new(1.0_f32, edge_col),
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(sx1, ruler_rect.top()),
+                    Pos2::new(sx1, ruler_rect.bottom()),
+                ],
+                Stroke::new(1.0_f32, edge_col),
+            );
+        }
+    }
 
     // Loop region indicator bar on the ruler
     if looping && !selection.is_point() {
@@ -226,7 +302,7 @@ pub fn draw_time_ruler(
 
     match ruler_mode {
         RulerMode::MinutesAndSeconds => {
-            let target_sec = 85.0 / zoom.zoom().max(1e-6);
+            let target_sec = 92.0 / zoom.zoom().max(1e-6);
             let nice_steps = [
                 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0,
             ];
@@ -235,8 +311,9 @@ pub fn draw_time_ruler(
                 .copied()
                 .find(|&s| s >= target_sec)
                 .unwrap_or(60.0);
+            let minor_step = step * 0.25;
             let mut t = (t_start / step).floor() * step;
-            while t <= t_end {
+            while t <= t_end + step {
                 let x = ruler_rect.left() + zoom.time_to_position(t, 0) as f32;
                 if x >= ruler_rect.left() && x <= ruler_rect.right() {
                     painter.line_segment(
@@ -246,13 +323,38 @@ pub fn draw_time_ruler(
                         ],
                         Stroke::new(1.0_f32, tick_col),
                     );
+                    let align = if x - ruler_rect.left() < 16.0 {
+                        egui::Align2::LEFT_TOP
+                    } else {
+                        egui::Align2::CENTER_TOP
+                    };
+                    let lx = if x - ruler_rect.left() < 16.0 {
+                        x + 2.0
+                    } else {
+                        x
+                    };
                     painter.text(
-                        Pos2::new(x + 3.0, ruler_rect.top() + 6.0),
-                        egui::Align2::LEFT_TOP,
+                        Pos2::new(lx, ruler_rect.top() + 4.0),
+                        align,
                         format_ruler_tick(t, step),
-                        egui::FontId::monospace(10.5),
+                        egui::FontId::monospace(10.0),
                         text_col,
                     );
+                }
+                // Minor sub-ticks between major graduations
+                for sub in 1..4 {
+                    let mt = t + (sub as f64) * minor_step;
+                    let mx = ruler_rect.left() + zoom.time_to_position(mt, 0) as f32;
+                    if mx > ruler_rect.left() && mx <= ruler_rect.right() {
+                        let th = if sub == 2 { 5.5 } else { 3.5 };
+                        painter.line_segment(
+                            [
+                                Pos2::new(mx, ruler_rect.bottom() - th),
+                                Pos2::new(mx, ruler_rect.bottom()),
+                            ],
+                            Stroke::new(1.0_f32, minor_col),
+                        );
+                    }
                 }
                 t += step;
             }
@@ -296,19 +398,21 @@ pub fn draw_time_ruler(
         }
     }
 
-    // Playhead indicator triangle aligned cleanly to ruler_rect.left()
-    let ph_x = ruler_rect.left() + zoom.time_to_position(playhead, 0) as f32;
-    if ph_x >= ruler_rect.left() && ph_x <= ruler_rect.right() {
-        let tri = vec![
-            Pos2::new(ph_x - 5.0, ruler_rect.bottom() - 9.0),
-            Pos2::new(ph_x + 5.0, ruler_rect.bottom() - 9.0),
-            Pos2::new(ph_x, ruler_rect.bottom() - 1.0),
-        ];
-        painter.add(egui::Shape::convex_polygon(
-            tri,
-            Color32::from_rgb(46, 184, 92),
-            Stroke::NONE,
-        ));
+    // Playhead indicator triangle (hidden on empty stopped project, matching Audacity 3.7.9)
+    if has_tracks {
+        let ph_x = ruler_rect.left() + zoom.time_to_position(playhead, 0) as f32;
+        if ph_x >= ruler_rect.left() && ph_x <= ruler_rect.right() {
+            let tri = vec![
+                Pos2::new(ph_x - 5.0, ruler_rect.bottom() - 9.0),
+                Pos2::new(ph_x + 5.0, ruler_rect.bottom() - 9.0),
+                Pos2::new(ph_x, ruler_rect.bottom() - 1.0),
+            ];
+            painter.add(egui::Shape::convex_polygon(
+                tri,
+                Color32::from_rgb(46, 184, 92),
+                Stroke::NONE,
+            ));
+        }
     }
 }
 
@@ -409,6 +513,7 @@ pub fn draw_track_lane(
     view_mode: &mut TrackViewMode,
     collapsed: bool,
     focused: bool,
+    rack_open: bool,
     active_tool: EditTool,
     show_clipping: bool,
     show_rms: bool,
@@ -423,9 +528,9 @@ pub fn draw_track_lane(
     let lane_height = if collapsed {
         44.0
     } else if track.num_channels >= 2 {
-        164.0
+        176.0
     } else {
-        134.0
+        150.0
     };
     let (panel_bg, panel_border, meta_col, btn_idle, canvas_bg, vruler_bg) = if light_theme {
         (
@@ -482,7 +587,7 @@ pub fn draw_track_lane(
                                         .commands
                                         .push(Command::RemoveTrack { index: track_idx });
                                 }
-                                ui.menu_button(format!("{} ▾", track.name), |ui| {
+                                ui.menu_button(format!("{} v", track.name), |ui| {
                                     if ui.button("Name...").clicked() {
                                         events.rename_track = Some((track_idx, track.name.clone()));
                                         ui.close_menu();
@@ -622,8 +727,29 @@ pub fn draw_track_lane(
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        let chev = if collapsed { "▼" } else { "▲" };
-                                        if ui.small_button(chev).clicked() {
+                                        let (crect, cresp) = ui
+                                            .allocate_exact_size(Vec2::splat(16.0), Sense::click());
+                                        let cp = ui.painter();
+                                        let cc = crect.center();
+                                        let tri = if collapsed {
+                                            vec![
+                                                Pos2::new(cc.x - 4.0, cc.y - 2.0),
+                                                Pos2::new(cc.x + 4.0, cc.y - 2.0),
+                                                Pos2::new(cc.x, cc.y + 3.0),
+                                            ]
+                                        } else {
+                                            vec![
+                                                Pos2::new(cc.x - 4.0, cc.y + 2.0),
+                                                Pos2::new(cc.x + 4.0, cc.y + 2.0),
+                                                Pos2::new(cc.x, cc.y - 3.0),
+                                            ]
+                                        };
+                                        cp.add(egui::Shape::convex_polygon(
+                                            tri,
+                                            meta_col,
+                                            Stroke::NONE,
+                                        ));
+                                        if cresp.clicked() {
                                             events.toggle_collapse = Some(track_idx);
                                         }
                                     },
@@ -645,31 +771,45 @@ pub fn draw_track_lane(
                                     .color(meta_col),
                                 );
 
-                                // Mute / Solo row (verbatim Audacity)
+                                // Mute / Solo / Effects row with crisp borders (verbatim Audacity 3.7.9)
+                                let btn_stroke = Stroke::new(1.0_f32, panel_border);
                                 ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 4.0;
-                                    let mute_btn = egui::Button::new("Mute").fill(if track.muted {
-                                        Color32::from_rgb(205, 70, 70)
-                                    } else {
-                                        btn_idle
-                                    });
+                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                    let mute_btn = egui::Button::new("Mute")
+                                        .fill(if track.muted {
+                                            Color32::from_rgb(205, 70, 70)
+                                        } else {
+                                            btn_idle
+                                        })
+                                        .stroke(btn_stroke);
                                     if ui.add(mute_btn).clicked() {
                                         track.muted = !track.muted;
                                         events.mix_dirty = true;
                                     }
-                                    let solo_btn = egui::Button::new("Solo").fill(if track.solo {
-                                        Color32::from_rgb(65, 145, 225)
-                                    } else {
-                                        btn_idle
-                                    });
+                                    let solo_btn = egui::Button::new("Solo")
+                                        .fill(if track.solo {
+                                            Color32::from_rgb(65, 145, 225)
+                                        } else {
+                                            btn_idle
+                                        })
+                                        .stroke(btn_stroke);
                                     if ui.add(solo_btn).clicked() {
                                         track.solo = !track.solo;
                                         events.mix_dirty = true;
                                     }
-                                    if ui
-                                        .add(egui::Button::new("Effects").fill(btn_idle))
-                                        .clicked()
-                                    {
+                                    let fx_active = rack_open && focused;
+                                    let fx_btn = egui::Button::new("Effects")
+                                        .fill(if fx_active {
+                                            Color32::from_rgb(176, 206, 245)
+                                        } else {
+                                            btn_idle
+                                        })
+                                        .stroke(if fx_active {
+                                            Stroke::new(1.2_f32, Color32::from_rgb(54, 118, 214))
+                                        } else {
+                                            btn_stroke
+                                        });
+                                    if ui.add(fx_btn).clicked() {
                                         events.focus_track = Some(track_idx);
                                         events.open_effects_rack = Some(track_idx);
                                     }
@@ -681,36 +821,60 @@ pub fn draw_track_lane(
                                 } else {
                                     -36.0
                                 };
-                                ui.spacing_mut().slider_width = TCP_WIDTH - 96.0;
-                                let vol_resp = ui
-                                    .add(
-                                        egui::Slider::new(&mut vol_db, -36.0..=36.0)
-                                            .fixed_decimals(1)
-                                            .suffix(" dB")
-                                            .text("Volume"),
-                                    )
-                                    .on_hover_text("Volume (double-click to reset to 0 dB)");
-                                if vol_resp.double_clicked() {
-                                    track.gain = 1.0;
-                                    events.mix_dirty = true;
-                                } else if vol_resp.changed() {
-                                    track.gain = db_to_linear(f64::from(vol_db)) as f32;
-                                    events.mix_dirty = true;
-                                }
+                                ui.horizontal(|ui| {
+                                    ui.visuals_mut().slider_trailing_fill = false;
+                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                    ui.label(egui::RichText::new("-").size(9.5).color(meta_col));
+                                    ui.spacing_mut().slider_width = TCP_WIDTH - 92.0;
+                                    let vol_resp = ui
+                                        .add(
+                                            egui::Slider::new(&mut vol_db, -36.0..=36.0)
+                                                .fixed_decimals(1)
+                                                .suffix(" dB"),
+                                        )
+                                        .on_hover_text("Volume (double-click to reset to 0 dB)");
+                                    if vol_resp.double_clicked() {
+                                        track.gain = 1.0;
+                                        events.mix_dirty = true;
+                                    } else if vol_resp.changed() {
+                                        track.gain = db_to_linear(f64::from(vol_db)) as f32;
+                                        events.mix_dirty = true;
+                                    }
+                                    ui.label(egui::RichText::new("+").size(9.5).color(meta_col));
+                                });
 
                                 // Pan (-1..+1 L..R, double-click resets to Center!)
-                                let pan_resp = ui
+                                ui.horizontal(|ui| {
+                                    ui.visuals_mut().slider_trailing_fill = false;
+                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                    ui.label(egui::RichText::new("L").size(9.5).color(meta_col));
+                                    ui.spacing_mut().slider_width = TCP_WIDTH - 92.0;
+                                    let pan_resp = ui
+                                        .add(
+                                            egui::Slider::new(&mut track.pan, -1.0..=1.0)
+                                                .fixed_decimals(2),
+                                        )
+                                        .on_hover_text("Pan (double-click to center)");
+                                    if pan_resp.double_clicked() {
+                                        track.pan = 0.0;
+                                        events.mix_dirty = true;
+                                    } else if pan_resp.changed() {
+                                        events.mix_dirty = true;
+                                    }
+                                    ui.label(egui::RichText::new("R").size(9.5).color(meta_col));
+                                });
+
+                                // Select button (Audacity TCP bottom affordance)
+                                if ui
                                     .add(
-                                        egui::Slider::new(&mut track.pan, -1.0..=1.0)
-                                            .fixed_decimals(2)
-                                            .text("Pan"),
+                                        egui::Button::new(egui::RichText::new("Select").size(10.0))
+                                            .fill(btn_idle)
+                                            .stroke(btn_stroke),
                                     )
-                                    .on_hover_text("Pan (double-click to center)");
-                                if pan_resp.double_clicked() {
-                                    track.pan = 0.0;
-                                    events.mix_dirty = true;
-                                } else if pan_resp.changed() {
-                                    events.mix_dirty = true;
+                                    .clicked()
+                                {
+                                    events.focus_track = Some(track_idx);
+                                    events.new_selection = Some((0.0, track.total_duration()));
                                 }
                             }
                         });
@@ -728,40 +892,98 @@ pub fn draw_track_lane(
         vr_p.rect_filled(vr_rect, 0.0, vruler_bg);
         vr_p.rect_stroke(vr_rect, 0.0, Stroke::new(1.0_f32, panel_border));
         if !collapsed {
+            let clip_bar_h = 16.0_f32;
+            let body_top = vr_rect.top() + clip_bar_h;
+            let body_h = (vr_rect.height() - clip_bar_h).max(20.0);
             let ch_count = track.num_channels.max(1);
-            let ch_h = vr_rect.height() / (ch_count as f32);
+            let ch_h = body_h / (ch_count as f32);
+            let nyq_khz = (track.sample_rate * 0.0005).round() as i32;
             for c in 0..ch_count {
-                let top = vr_rect.top() + (c as f32) * ch_h;
+                let top = body_top + (c as f32) * ch_h;
                 let bot = top + ch_h;
                 let mid = 0.5 * (top + bot);
                 match *view_mode {
-                    TrackViewMode::Waveform | TrackViewMode::MultiView => {
-                        for (lbl, y) in [("1.0", top + 7.0), ("0.0", mid), ("-1.0", bot - 7.0)] {
+                    TrackViewMode::Waveform => {
+                        for (lbl, y) in [
+                            ("1.0", top + 8.0),
+                            ("0.5", top + ch_h * 0.27),
+                            ("0.0", mid),
+                            ("-0.5", bot - ch_h * 0.27),
+                            ("-1.0", bot - 8.0),
+                        ] {
+                            if ch_h < 68.0 && (lbl == "0.5" || lbl == "-0.5") {
+                                continue;
+                            }
                             vr_p.text(
                                 Pos2::new(vr_rect.right() - 4.0, y),
                                 egui::Align2::RIGHT_CENTER,
                                 lbl,
-                                egui::FontId::monospace(9.0),
+                                egui::FontId::monospace(8.5),
                                 meta_col,
                             );
                         }
                     }
                     TrackViewMode::Spectrogram => {
-                        let nyq_khz = (track.sample_rate * 0.0005).round() as i32;
                         for (lbl, y) in [
-                            (format!("{nyq_khz}k"), top + 7.0),
+                            (format!("{nyq_khz}k"), top + 8.0),
                             (format!("{}k", nyq_khz / 2), mid),
-                            ("0".to_owned(), bot - 7.0),
+                            ("0".to_owned(), bot - 8.0),
                         ] {
                             vr_p.text(
                                 Pos2::new(vr_rect.right() - 4.0, y),
                                 egui::Align2::RIGHT_CENTER,
                                 lbl,
-                                egui::FontId::monospace(9.0),
+                                egui::FontId::monospace(8.5),
                                 meta_col,
                             );
                         }
                     }
+                    TrackViewMode::MultiView => {
+                        // Separate vertical Frequency ruler for top Spectrogram pane and
+                        // Amplitude ruler for bottom Waveform pane (matching Audacity 3.7.9!)
+                        vr_p.line_segment(
+                            [
+                                Pos2::new(vr_rect.left(), mid),
+                                Pos2::new(vr_rect.right(), mid),
+                            ],
+                            Stroke::new(1.0_f32, panel_border),
+                        );
+                        for (lbl, y) in [
+                            (format!("{nyq_khz}k"), top + 7.0),
+                            (format!("{}k", nyq_khz / 2), 0.5 * (top + mid)),
+                            ("0".to_owned(), mid - 6.0),
+                        ] {
+                            vr_p.text(
+                                Pos2::new(vr_rect.right() - 4.0, y),
+                                egui::Align2::RIGHT_CENTER,
+                                lbl,
+                                egui::FontId::monospace(8.0),
+                                meta_col,
+                            );
+                        }
+                        for (lbl, y) in [
+                            ("1.0", mid + 7.0),
+                            ("0.0", 0.5 * (mid + bot)),
+                            ("-1.0", bot - 7.0),
+                        ] {
+                            vr_p.text(
+                                Pos2::new(vr_rect.right() - 4.0, y),
+                                egui::Align2::RIGHT_CENTER,
+                                lbl,
+                                egui::FontId::monospace(8.0),
+                                meta_col,
+                            );
+                        }
+                    }
+                }
+                if c + 1 < ch_count {
+                    vr_p.line_segment(
+                        [
+                            Pos2::new(vr_rect.left(), bot),
+                            Pos2::new(vr_rect.right(), bot),
+                        ],
+                        Stroke::new(1.0_f32, panel_border),
+                    );
                 }
             }
         }
@@ -1037,6 +1259,13 @@ pub fn draw_track_lane(
                         egui::FontId::proportional(10.0),
                         hdr_fg,
                     );
+                    // Right-side 3-dot clip menu affordance matching Audacity 3.7.9
+                    if bar.width() > 36.0 {
+                        let dx = bar.right() - 8.0;
+                        for dy in [-3.5_f32, 0.0, 3.5] {
+                            painter.circle_filled(Pos2::new(dx, bar.center().y + dy), 1.1, hdr_fg);
+                        }
+                    }
                 }
             }
         }
@@ -1168,16 +1397,42 @@ pub fn draw_track_lane(
             && (matches!(active_tool, EditTool::Envelope | EditTool::Multi)
                 || track.clips.iter().any(|c| !c.envelope.points().is_empty()))
         {
-            let mid_y = body_rect.center().y;
-            let half_h = body_rect.height() * 0.44;
+            let env_col = Color32::from_rgb(45, 95, 220);
+            let env_rect = if *view_mode == TrackViewMode::MultiView {
+                Rect::from_min_max(
+                    Pos2::new(body_rect.left(), body_rect.center().y),
+                    body_rect.max,
+                )
+            } else {
+                body_rect
+            };
+            let mid_y = env_rect.center().y;
+            let half_h = env_rect.height() * 0.44;
             for clip in &track.clips {
+                let cx0 = (env_rect.left() + zoom.time_to_position(clip.offset, 0) as f32)
+                    .clamp(env_rect.left(), env_rect.right());
+                let cx1 = (env_rect.left() + zoom.time_to_position(clip.end_time(), 0) as f32)
+                    .clamp(env_rect.left(), env_rect.right());
                 if clip.envelope.points().is_empty() {
+                    if matches!(active_tool, EditTool::Envelope | EditTool::Multi) && cx1 > cx0 {
+                        // Draw Audacity's blue top & bottom 0 dB envelope boundaries
+                        let top_y = env_rect.top() + 3.0;
+                        let bot_y = env_rect.bottom() - 3.0;
+                        painter.line_segment(
+                            [Pos2::new(cx0, top_y), Pos2::new(cx1, top_y)],
+                            Stroke::new(1.5_f32, env_col),
+                        );
+                        painter.line_segment(
+                            [Pos2::new(cx0, bot_y), Pos2::new(cx1, bot_y)],
+                            Stroke::new(1.5_f32, env_col),
+                        );
+                    }
                     continue;
                 }
                 let mut upper_pts = Vec::new();
                 for pt in clip.envelope.points() {
                     let abs_t = pt.t + clip.envelope.offset();
-                    let px = body_rect.left() + zoom.time_to_position(abs_t, 0) as f32;
+                    let px = env_rect.left() + zoom.time_to_position(abs_t, 0) as f32;
                     let gain_frac = (pt.val.clamp(0.0, 1.5) / 1.5) as f32;
                     let py = mid_y - gain_frac * half_h;
                     upper_pts.push(Pos2::new(px, py));
@@ -1185,19 +1440,16 @@ pub fn draw_track_lane(
                         Pos2::new(px, py),
                         3.5,
                         Color32::WHITE,
-                        Stroke::new(1.2_f32, Color32::from_rgb(45, 95, 220)),
+                        Stroke::new(1.2_f32, env_col),
                     );
                 }
                 if upper_pts.len() >= 2 {
-                    painter.add(egui::Shape::line(
-                        upper_pts,
-                        Stroke::new(1.5_f32, Color32::from_rgb(45, 95, 220)),
-                    ));
+                    painter.add(egui::Shape::line(upper_pts, Stroke::new(1.5_f32, env_col)));
                 }
             }
         }
 
-        // Selection highlight overlay
+        // Selection highlight overlay (soft Audacity blue tint preserving waveform/spectrogram readability)
         if !selection.is_point() {
             let x0 = (rect.left() + zoom.time_to_position(selection.t0(), 0) as f32)
                 .clamp(rect.left(), rect.right());
@@ -1207,7 +1459,7 @@ pub fn draw_track_lane(
                 painter.rect_filled(
                     Rect::from_min_max(Pos2::new(x0, rect.top()), Pos2::new(x1, rect.bottom())),
                     0.0,
-                    Color32::from_rgba_unmultiplied(80, 145, 240, 58),
+                    Color32::from_rgba_unmultiplied(92, 138, 218, 44),
                 );
             }
         }

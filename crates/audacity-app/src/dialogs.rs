@@ -264,6 +264,7 @@ pub fn show_active_dialog(
             duration,
         } => {
             egui::Window::new("Tone")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -309,6 +310,7 @@ pub fn show_active_dialog(
             duration,
         } => {
             egui::Window::new("Chirp")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -348,6 +350,7 @@ pub fn show_active_dialog(
             duration,
         } => {
             egui::Window::new("Noise")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -386,6 +389,7 @@ pub fn show_active_dialog(
             amplitude,
         } => {
             egui::Window::new("DTMF Tones")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -414,6 +418,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::BassAndTreble { params } => {
             egui::Window::new("Bass and Treble")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -442,6 +447,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::Phaser { params } => {
             egui::Window::new("Phaser")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -479,6 +485,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::Wahwah { params } => {
             egui::Window::new("Wahwah")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -516,6 +523,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::Distortion { params } => {
             egui::Window::new("Distortion")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -578,6 +586,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::ChangeSpeed { percent } => {
             egui::Window::new("Change Speed and Pitch")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -604,6 +613,7 @@ pub fn show_active_dialog(
             phase_deg,
         } => {
             egui::Window::new("Tremolo")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -640,6 +650,7 @@ pub fn show_active_dialog(
             release_ms,
         } => {
             egui::Window::new("Noise Gate")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -681,6 +692,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::NotchFilter { freq_hz, q } => {
             egui::Window::new("Notch Filter")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -716,30 +728,14 @@ pub fn show_active_dialog(
             fft_size,
             window,
         } => {
+            let mut open = true;
             egui::Window::new("Frequency Analysis")
-                .default_width(640.0)
-                .default_height(360.0)
+                .open(&mut open)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(660.0)
                 .show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label("Size:");
-                        egui::ComboBox::from_id_salt("spec_size")
-                            .selected_text(format!("{fft_size}"))
-                            .show_ui(ui, |ui| {
-                                for sz in [256_usize, 512, 1024, 2048, 4096] {
-                                    ui.selectable_value(fft_size, sz, format!("{sz}"));
-                                }
-                            });
-                        ui.label("Window:");
-                        egui::ComboBox::from_id_salt("spec_win")
-                            .selected_text(format!("{window:?}"))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(window, WindowFunc::Hann, "Hann");
-                                ui.selectable_value(window, WindowFunc::Hamming, "Hamming");
-                                ui.selectable_value(window, WindowFunc::Blackman, "Blackman");
-                                ui.selectable_value(window, WindowFunc::Rectangular, "Rectangular");
-                            });
-                    });
-
                     let mut spec = vec![0.0_f32; *fft_size / 2];
                     let ok = if samples.len() >= *fft_size {
                         compute_spectrum(samples, *fft_size, &mut spec, false, *window)
@@ -747,32 +743,83 @@ pub fn show_active_dialog(
                         false
                     };
 
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(600.0, 240.0), Sense::hover());
-                    let p = ui.painter_at(rect);
-                    p.rect_filled(rect, 3.0, Color32::from_rgb(24, 27, 36));
+                    // Full plot canvas with left Y-axis dB gutter (0..-90 dB) and bottom X-axis Hz ruler
+                    let (outer, _) =
+                        ui.allocate_exact_size(Vec2::new(636.0, 276.0), Sense::hover());
+                    let p = ui.painter_at(outer);
+                    let plot = egui::Rect::from_min_max(
+                        Pos2::new(outer.left() + 46.0, outer.top() + 8.0),
+                        Pos2::new(outer.right() - 10.0, outer.bottom() - 24.0),
+                    );
+                    p.rect_filled(outer, 3.0, Color32::from_rgb(240, 241, 245));
+                    p.rect_filled(plot, 0.0, Color32::WHITE);
 
-                    // Horizontal dB gridlines (-90..0 dB)
-                    for db in [-90, -72, -54, -36, -18, 0] {
+                    let grid_col = Color32::from_rgb(218, 222, 232);
+                    let axis_col = Color32::from_rgb(56, 62, 76);
+
+                    // Horizontal dB gridlines (0 dB at top down to -90 dB — zero peak clipping!)
+                    for db in [0, -18, -36, -54, -72, -90] {
                         let frac = ((db as f32) + 90.0) / 90.0;
-                        let y = rect.bottom() - frac * rect.height();
+                        let y = plot.bottom() - frac * plot.height();
                         p.line_segment(
-                            [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-                            Stroke::new(0.8_f32, Color32::from_rgb(54, 60, 76)),
+                            [Pos2::new(plot.left(), y), Pos2::new(plot.right(), y)],
+                            Stroke::new(0.8_f32, grid_col),
+                        );
+                        p.line_segment(
+                            [Pos2::new(plot.left() - 4.0, y), Pos2::new(plot.left(), y)],
+                            Stroke::new(1.0_f32, axis_col),
                         );
                         p.text(
-                            Pos2::new(rect.left() + 4.0, y - 1.0),
-                            egui::Align2::LEFT_BOTTOM,
+                            Pos2::new(plot.left() - 6.0, y),
+                            egui::Align2::RIGHT_CENTER,
                             format!("{db} dB"),
-                            egui::FontId::monospace(9.5),
-                            Color32::from_rgb(165, 175, 195),
+                            egui::FontId::monospace(9.0),
+                            axis_col,
                         );
                     }
 
+                    // Vertical log-frequency gridlines & X-axis Hz/kHz labels
+                    let nyquist = (*sample_rate * 0.5).max(100.0);
+                    let min_hz = 20.0_f64;
+                    let log_min = min_hz.ln();
+                    let log_span = (nyquist / min_hz).ln().max(1.0);
+                    for &(hz, lbl) in &[
+                        (50.0, "50"),
+                        (100.0, "100"),
+                        (200.0, "200"),
+                        (500.0, "500"),
+                        (1000.0, "1k"),
+                        (2000.0, "2k"),
+                        (5000.0, "5k"),
+                        (10000.0, "10k"),
+                        (20000.0, "20k"),
+                    ] {
+                        if hz <= nyquist {
+                            let xf = ((hz.ln() - log_min) / log_span).clamp(0.0, 1.0) as f32;
+                            let x = plot.left() + xf * plot.width();
+                            p.line_segment(
+                                [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
+                                Stroke::new(0.8_f32, grid_col),
+                            );
+                            p.line_segment(
+                                [
+                                    Pos2::new(x, plot.bottom()),
+                                    Pos2::new(x, plot.bottom() + 4.0),
+                                ],
+                                Stroke::new(1.0_f32, axis_col),
+                            );
+                            p.text(
+                                Pos2::new(x, plot.bottom() + 6.0),
+                                egui::Align2::CENTER_TOP,
+                                lbl,
+                                egui::FontId::monospace(9.0),
+                                axis_col,
+                            );
+                        }
+                    }
+
+                    let mut peak_text = String::new();
                     if ok && !spec.is_empty() {
-                        let nyquist = (*sample_rate * 0.5).max(100.0);
-                        let min_hz = 20.0_f64;
-                        let log_min = min_hz.ln();
-                        let log_span = (nyquist / min_hz).ln().max(1.0);
                         let mut pts: Vec<Pos2> = Vec::with_capacity(spec.len());
                         let mut peak_hz = 0.0_f64;
                         let mut peak_db = -120.0_f64;
@@ -789,44 +836,75 @@ pub fn show_active_dialog(
                             let x_frac = ((hz.ln() - log_min) / log_span).clamp(0.0, 1.0) as f32;
                             let y_frac = ((db + 90.0) / 90.0).clamp(0.0, 1.0) as f32;
                             pts.push(Pos2::new(
-                                rect.left() + x_frac * rect.width(),
-                                rect.bottom() - y_frac * rect.height(),
+                                plot.left() + x_frac * plot.width(),
+                                plot.bottom() - y_frac * plot.height(),
                             ));
                         }
                         if pts.len() >= 2 {
                             p.add(egui::Shape::line(
                                 pts,
-                                Stroke::new(1.5_f32, Color32::from_rgb(142, 108, 255)),
+                                Stroke::new(1.5_f32, Color32::from_rgb(138, 68, 214)),
                             ));
                         }
-                        ui.label(format!(
-                            "Peak: {peak_hz:.1} Hz ({peak_db:.1} dB)  |  Nyquist: {nyquist:.0} Hz"
-                        ));
+                        peak_text = format!(
+                            "Peak: {peak_hz:.1} Hz ({peak_db:.1} dB)   |   Axis: Log frequency (20 Hz - {nyquist:.0} Hz)"
+                        );
                     } else {
                         p.text(
-                            rect.center(),
+                            plot.center(),
                             egui::Align2::CENTER_CENTER,
                             "Select at least one FFT window of audio to plot spectrum.",
                             egui::FontId::proportional(13.0),
-                            Color32::from_rgb(180, 190, 210),
+                            axis_col,
                         );
                     }
-                    p.rect_stroke(
-                        rect,
-                        3.0,
-                        Stroke::new(1.0_f32, Color32::from_rgb(80, 88, 108)),
-                    );
+                    p.rect_stroke(plot, 0.0, Stroke::new(1.0_f32, axis_col));
 
-                    if ui.button("Close").clicked() {
-                        outcome = DialogOutcome::Close;
+                    if !peak_text.is_empty() {
+                        ui.label(egui::RichText::new(peak_text).size(11.0));
                     }
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.label("Algorithm:");
+                        ui.strong("Spectrum");
+                        ui.separator();
+                        ui.label("Size:");
+                        egui::ComboBox::from_id_salt("spec_size")
+                            .width(72.0)
+                            .selected_text(format!("{fft_size}"))
+                            .show_ui(ui, |ui| {
+                                for sz in [256_usize, 512, 1024, 2048, 4096] {
+                                    ui.selectable_value(fft_size, sz, format!("{sz}"));
+                                }
+                            });
+                        ui.label("Function:");
+                        egui::ComboBox::from_id_salt("spec_win")
+                            .width(106.0)
+                            .selected_text(format!("{window:?}"))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(window, WindowFunc::Hann, "Hann");
+                                ui.selectable_value(window, WindowFunc::Hamming, "Hamming");
+                                ui.selectable_value(window, WindowFunc::Blackman, "Blackman");
+                                ui.selectable_value(window, WindowFunc::Rectangular, "Rectangular");
+                            });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Close").clicked() {
+                                outcome = DialogOutcome::Close;
+                            }
+                            let _ = ui.button("Replot");
+                        });
+                    });
                 });
+            if !open {
+                outcome = DialogOutcome::Close;
+            }
         }
         ActiveDialog::ContrastResult {
             rms_db,
             duration_sec,
         } => {
             egui::Window::new("Contrast Analysis")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -845,6 +923,7 @@ pub fn show_active_dialog(
             selected_input,
         } => {
             egui::Window::new("Audio Setup")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -886,6 +965,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::Amplify { db } => {
             egui::Window::new("Amplify")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -906,6 +986,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::Normalize { peak_db, remove_dc } => {
             egui::Window::new("Normalize")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -932,85 +1013,197 @@ pub fn show_active_dialog(
                 });
         }
         ActiveDialog::Reverb { params } => {
+            let mut open = true;
             egui::Window::new("Reverb")
+                .open(&mut open)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
+                .default_width(420.0)
                 .show(ctx, |ui| {
-                    ui.add(
-                        egui::Slider::new(&mut params.room_scale, 0.0..=100.0)
-                            .text("Room Size (%)"),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut params.pre_delay_ms, 0.0..=200.0)
-                            .text("Pre-delay (ms)"),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut params.reverberance, 0.0..=100.0)
-                            .text("Reverberance (%)"),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut params.hf_damping, 0.0..=100.0).text("Damping (%)"),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut params.wet_gain_db, -20.0..=10.0)
-                            .text("Wet Gain (dB)"),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut params.dry_gain_db, -20.0..=10.0)
-                            .text("Dry Gain (dB)"),
-                    );
+                    ui.horizontal(|ui| {
+                        ui.menu_button("Presets & settings", |ui| {
+                            if ui.button("Factory Defaults").clicked() {
+                                *params = ReverbParams::default();
+                                ui.close_menu();
+                            }
+                            if ui.button("Vocal I").clicked() {
+                                *params = ReverbParams {
+                                    room_scale: 70.0,
+                                    pre_delay_ms: 20.0,
+                                    reverberance: 40.0,
+                                    hf_damping: 99.0,
+                                    tone_low: 100.0,
+                                    tone_high: 50.0,
+                                    wet_gain_db: -12.0,
+                                    dry_gain_db: 0.0,
+                                    stereo_depth: 70.0,
+                                    wet_only: false,
+                                };
+                                ui.close_menu();
+                            }
+                            if ui.button("Large Room").clicked() {
+                                *params = ReverbParams {
+                                    room_scale: 85.0,
+                                    pre_delay_ms: 10.0,
+                                    reverberance: 50.0,
+                                    hf_damping: 50.0,
+                                    tone_low: 100.0,
+                                    tone_high: 100.0,
+                                    wet_gain_db: -1.0,
+                                    dry_gain_db: -1.0,
+                                    stereo_depth: 100.0,
+                                    wet_only: false,
+                                };
+                                ui.close_menu();
+                            }
+                        });
+                    });
+                    ui.separator();
+                    ui.spacing_mut().slider_width = 210.0;
+                    egui::Grid::new("reverb_params_grid")
+                        .num_columns(2)
+                        .spacing([12.0, 6.0])
+                        .show(ui, |ui| {
+                            ui.label("Room Size (%):");
+                            ui.add(egui::Slider::new(&mut params.room_scale, 0.0..=100.0));
+                            ui.end_row();
+                            ui.label("Pre-delay (ms):");
+                            ui.add(egui::Slider::new(&mut params.pre_delay_ms, 0.0..=200.0));
+                            ui.end_row();
+                            ui.label("Reverberance (%):");
+                            ui.add(egui::Slider::new(&mut params.reverberance, 0.0..=100.0));
+                            ui.end_row();
+                            ui.label("Damping (%):");
+                            ui.add(egui::Slider::new(&mut params.hf_damping, 0.0..=100.0));
+                            ui.end_row();
+                            ui.label("Tone Low (%):");
+                            ui.add(egui::Slider::new(&mut params.tone_low, 0.0..=100.0));
+                            ui.end_row();
+                            ui.label("Tone High (%):");
+                            ui.add(egui::Slider::new(&mut params.tone_high, 0.0..=100.0));
+                            ui.end_row();
+                            ui.label("Wet Gain (dB):");
+                            ui.add(egui::Slider::new(&mut params.wet_gain_db, -20.0..=10.0));
+                            ui.end_row();
+                            ui.label("Dry Gain (dB):");
+                            ui.add(egui::Slider::new(&mut params.dry_gain_db, -20.0..=10.0));
+                            ui.end_row();
+                            ui.label("Stereo Width (%):");
+                            ui.add(egui::Slider::new(&mut params.stereo_depth, 0.0..=100.0));
+                            ui.end_row();
+                        });
+                    ui.add_space(2.0);
                     ui.checkbox(&mut params.wet_only, "Wet Only");
                     ui.separator();
                     ui.horizontal(|ui| {
                         if ui.button("Preview").clicked() {
                             outcome = DialogOutcome::Preview(Command::Reverb { params: *params });
                         }
-                        if ui.button("Apply").clicked() {
-                            outcome = DialogOutcome::Execute(Command::Reverb { params: *params });
-                        }
-                        if ui.button("Cancel").clicked() {
-                            outcome = DialogOutcome::Close;
-                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let apply_btn = egui::Button::new(
+                                egui::RichText::new("Apply")
+                                    .color(egui::Color32::WHITE)
+                                    .strong(),
+                            )
+                            .fill(egui::Color32::from_rgb(54, 118, 214))
+                            .min_size(egui::Vec2::new(72.0, 24.0));
+                            if ui.add(apply_btn).clicked() {
+                                outcome =
+                                    DialogOutcome::Execute(Command::Reverb { params: *params });
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new("Cancel")
+                                        .min_size(egui::Vec2::new(72.0, 24.0)),
+                                )
+                                .clicked()
+                            {
+                                outcome = DialogOutcome::Close;
+                            }
+                        });
                     });
                 });
+            if !open {
+                outcome = DialogOutcome::Close;
+            }
         }
         ActiveDialog::Compressor { params } => {
+            let mut open = true;
             egui::Window::new("Compressor")
+                .open(&mut open)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
+                .default_width(400.0)
                 .show(ctx, |ui| {
-                    ui.add(
-                        egui::Slider::new(&mut params.threshold_db, -60.0..=0.0)
-                            .text("Threshold (dB)"),
-                    );
-                    ui.add(egui::Slider::new(&mut params.ratio, 1.0..=20.0).text("Ratio (:1)"));
-                    ui.add(
-                        egui::Slider::new(&mut params.attack_sec, 0.001..=1.0).text("Attack (s)"),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut params.release_sec, 0.01..=2.0).text("Release (s)"),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut params.makeup_db, 0.0..=24.0).text("Makeup (dB)"),
-                    );
+                    ui.horizontal(|ui| {
+                        ui.menu_button("Presets & settings", |ui| {
+                            if ui.button("Factory Defaults").clicked() {
+                                *params = CompressorParams::default();
+                                ui.close_menu();
+                            }
+                        });
+                    });
+                    ui.separator();
+                    ui.spacing_mut().slider_width = 210.0;
+                    egui::Grid::new("compressor_params_grid")
+                        .num_columns(2)
+                        .spacing([12.0, 6.0])
+                        .show(ui, |ui| {
+                            ui.label("Threshold (dB):");
+                            ui.add(egui::Slider::new(&mut params.threshold_db, -60.0..=0.0));
+                            ui.end_row();
+                            ui.label("Ratio (:1):");
+                            ui.add(egui::Slider::new(&mut params.ratio, 1.0..=20.0));
+                            ui.end_row();
+                            ui.label("Attack (s):");
+                            ui.add(egui::Slider::new(&mut params.attack_sec, 0.001..=1.0));
+                            ui.end_row();
+                            ui.label("Release (s):");
+                            ui.add(egui::Slider::new(&mut params.release_sec, 0.01..=2.0));
+                            ui.end_row();
+                            ui.label("Makeup (dB):");
+                            ui.add(egui::Slider::new(&mut params.makeup_db, 0.0..=24.0));
+                            ui.end_row();
+                        });
                     ui.separator();
                     ui.horizontal(|ui| {
                         if ui.button("Preview").clicked() {
                             outcome =
                                 DialogOutcome::Preview(Command::Compressor { params: *params });
                         }
-                        if ui.button("Apply").clicked() {
-                            outcome =
-                                DialogOutcome::Execute(Command::Compressor { params: *params });
-                        }
-                        if ui.button("Cancel").clicked() {
-                            outcome = DialogOutcome::Close;
-                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let apply_btn = egui::Button::new(
+                                egui::RichText::new("Apply")
+                                    .color(egui::Color32::WHITE)
+                                    .strong(),
+                            )
+                            .fill(egui::Color32::from_rgb(54, 118, 214))
+                            .min_size(egui::Vec2::new(72.0, 24.0));
+                            if ui.add(apply_btn).clicked() {
+                                outcome =
+                                    DialogOutcome::Execute(Command::Compressor { params: *params });
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new("Cancel")
+                                        .min_size(egui::Vec2::new(72.0, 24.0)),
+                                )
+                                .clicked()
+                            {
+                                outcome = DialogOutcome::Close;
+                            }
+                        });
                     });
                 });
+            if !open {
+                outcome = DialogOutcome::Close;
+            }
         }
         ActiveDialog::Echo { delay_sec, decay } => {
             egui::Window::new("Echo")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1047,6 +1240,7 @@ pub fn show_active_dialog(
                 "Low-Pass Filter"
             };
             egui::Window::new(title)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1083,6 +1277,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::RenameTrack { index, name } => {
             egui::Window::new("Track Name")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1112,6 +1307,7 @@ pub fn show_active_dialog(
             comments,
         } => {
             egui::Window::new("Edit Metadata Tags")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .default_width(380.0)
                 .show(ctx, |ui| {
@@ -1163,6 +1359,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::AboutAudacity => {
             egui::Window::new("About Audacity")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1176,6 +1373,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::AddLabel { text } => {
             egui::Window::new("Add Label at Selection")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1223,6 +1421,7 @@ pub fn show_active_dialog(
             max_click_width,
         } => {
             egui::Window::new("Click Removal")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1260,6 +1459,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::GraphicEq { band_gains_db } => {
             egui::Window::new("Graphic EQ")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .default_width(680.0)
                 .show(ctx, |ui| {
@@ -1338,6 +1538,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::FilterCurveEq { points } => {
             egui::Window::new("Filter Curve EQ")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .default_width(520.0)
                 .show(ctx, |ui| {
@@ -1448,6 +1649,7 @@ pub fn show_active_dialog(
             has_profile,
         } => {
             egui::Window::new("Noise Reduction")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1506,6 +1708,7 @@ pub fn show_active_dialog(
             time_resolution_sec,
         } => {
             egui::Window::new("Paulstretch")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1544,6 +1747,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::ChangePitch { semitones } => {
             egui::Window::new("Change Pitch")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1573,6 +1777,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::ChangeTempo { percent_change } => {
             egui::Window::new("Change Tempo")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1602,6 +1807,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::AutoDuck { params } => {
             egui::Window::new("Auto Duck")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1641,6 +1847,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::Delay { params } => {
             egui::Window::new("Delay")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1704,6 +1911,7 @@ pub fn show_active_dialog(
             mid_fade_adjust,
         } => {
             egui::Window::new("Adjustable Fade")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1740,6 +1948,7 @@ pub fn show_active_dialog(
             reduce_amp_db,
         } => {
             egui::Window::new("Clip Fix")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1773,6 +1982,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::Vocoder { num_bands } => {
             egui::Window::new("Vocoder")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1802,6 +2012,7 @@ pub fn show_active_dialog(
             duration,
         } => {
             egui::Window::new("Pluck")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1833,6 +2044,7 @@ pub fn show_active_dialog(
             num_bars,
         } => {
             egui::Window::new("Rhythm Track")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1861,6 +2073,7 @@ pub fn show_active_dialog(
             gain_db,
         } => {
             egui::Window::new("Risset Drum")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1890,6 +2103,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::BeatFinder { threshold_pct } => {
             egui::Window::new("Beat Finder")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1916,6 +2130,7 @@ pub fn show_active_dialog(
             min_sound_sec,
         } => {
             egui::Window::new("Label Sounds")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1950,6 +2165,7 @@ pub fn show_active_dialog(
             prefix,
         } => {
             egui::Window::new("Regular Interval Labels")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1974,6 +2190,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::MeasureRmsResult { rms_db } => {
             egui::Window::new("Measure RMS")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1990,6 +2207,7 @@ pub fn show_active_dialog(
             gain_db,
         } => {
             egui::Window::new("Shelf Filter")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -2028,6 +2246,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::LegacyCompressor { params } => {
             egui::Window::new("Legacy Compressor")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -2072,6 +2291,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::SlidingStretch { params } => {
             egui::Window::new("Sliding Stretch")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -2120,6 +2340,7 @@ pub fn show_active_dialog(
                 SpectralToolMode::Shelves => "Spectral Edit Shelves",
             };
             egui::Window::new(title)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -2175,6 +2396,7 @@ pub fn show_active_dialog(
         }
         ActiveDialog::DetectTempoResult { bpm } => {
             egui::Window::new("Detect Tempo")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {

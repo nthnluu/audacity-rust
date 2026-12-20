@@ -103,6 +103,9 @@ pub struct AudacityApp {
     meter_left: MeterReading,
     meter_right: MeterReading,
     spec_cache: HashMap<(usize, usize, u64, u64), TextureHandle>,
+    screenshot_out: Option<PathBuf>,
+    screenshot_frame_counter: u8,
+    screenshot_requested: bool,
 }
 
 impl Default for AudacityApp {
@@ -165,7 +168,143 @@ impl AudacityApp {
             meter_left: measure_peak_rms(&[]),
             meter_right: measure_peak_rms(&[]),
             spec_cache: HashMap::new(),
+            screenshot_out: None,
+            screenshot_frame_counter: 0,
+            screenshot_requested: false,
         }
+    }
+
+    /// Configures automatic one-shot framebuffer capture to a P6 `.ppm` file and clean exit.
+    pub fn set_screenshot_capture(&mut self, out_path: PathBuf) {
+        self.screenshot_out = Some(out_path);
+        self.screenshot_frame_counter = 0;
+        self.screenshot_requested = false;
+    }
+
+    /// Applies a scripted UI + audio journey specification (`UI:` directives + macro lines).
+    pub fn apply_journey_script(&mut self, script: &str) {
+        let mut macro_lines = Vec::new();
+        let mut ui_lines = Vec::new();
+        for raw in script.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("UI:") {
+                ui_lines.push(rest.trim().to_owned());
+            } else {
+                macro_lines.push(line.to_owned());
+            }
+        }
+        if !macro_lines.is_empty() {
+            self.run_macro_script(&macro_lines.join("\n"));
+        }
+        for directive in ui_lines {
+            match directive.as_str() {
+                "Theme=Light" => self.light_theme = true,
+                "Theme=Dark" => self.light_theme = false,
+                "Ruler=Minutes" => self.ruler_mode = RulerMode::MinutesAndSeconds,
+                "Ruler=Beats" => self.ruler_mode = RulerMode::BeatsAndMeasures,
+                "View=Waveform" => self.view_modes.fill(TrackViewMode::Waveform),
+                "View=Spectrogram" => self.view_modes.fill(TrackViewMode::Spectrogram),
+                "View=MultiView" => self.view_modes.fill(TrackViewMode::MultiView),
+                "Tool=Selection" => self.active_tool = EditTool::Selection,
+                "Tool=Envelope" => self.active_tool = EditTool::Envelope,
+                "Tool=Draw" => self.active_tool = EditTool::Draw,
+                "Tool=Multi" => self.active_tool = EditTool::Multi,
+                "Panel=RealtimeEffects" => self.show_realtime_effects = true,
+                "Panel=MixerBoard" => self.show_mixer_board = true,
+                "Panel=EditLabels" => self.show_edit_labels = true,
+                "Panel=Preferences" => self.preferences.open = true,
+                "Panel=Export" => self.export_dialog.open = true,
+                "Panel=History" => self.show_history = true,
+                "Dialog=Reverb" => {
+                    self.active_dialog = ActiveDialog::Reverb {
+                        params: ReverbParams::default(),
+                    };
+                }
+                "Dialog=Compressor" => {
+                    self.active_dialog = ActiveDialog::Compressor {
+                        params: CompressorParams::default(),
+                    };
+                }
+                "Dialog=Amplify" => {
+                    self.active_dialog = ActiveDialog::Amplify { db: -3.0 };
+                }
+                "Dialog=NoiseReduction" => {
+                    self.active_dialog = ActiveDialog::NoiseReduction {
+                        params: NoiseReductionParams::default(),
+                        has_profile: self.session.noise_profile.is_some(),
+                    };
+                }
+                "Dialog=PlotSpectrum" => {
+                    let samples = self
+                        .session
+                        .tracks
+                        .first()
+                        .and_then(|t| t.render_flat().into_iter().next())
+                        .unwrap_or_default();
+                    self.active_dialog = ActiveDialog::PlotSpectrum {
+                        samples,
+                        sample_rate: self.session.sample_rate,
+                        fft_size: 2048,
+                        window: WindowFunc::Hann,
+                    };
+                }
+                "Dialog=GenerateTone" => {
+                    self.active_dialog = ActiveDialog::GenerateTone {
+                        waveform: Waveform::Sine,
+                        frequency: 440.0,
+                        amplitude: 0.8,
+                        duration: 1.0,
+                    };
+                }
+                "ZoomFit" => {
+                    let dur = self.session.duration_sec().max(0.5);
+                    self.zoom.hpos = 0.0;
+                    self.zoom.set_zoom((960.0 / dur).clamp(2.0, 200_000.0));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn handle_screenshot_capture(&mut self, ctx: &egui::Context) {
+        let Some(out_path) = self.screenshot_out.clone() else {
+            return;
+        };
+        let captured = ctx.input(|i| {
+            i.events.iter().find_map(|e| {
+                if let egui::Event::Screenshot { image, .. } = e {
+                    Some(image.clone())
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some(img) = captured {
+            let [w, h] = img.size;
+            let mut buf = Vec::with_capacity(32 + w * h * 3);
+            buf.extend_from_slice(format!("P6\n{w} {h}\n255\n").as_bytes());
+            for px in &img.pixels {
+                buf.push(px.r());
+                buf.push(px.g());
+                buf.push(px.b());
+            }
+            if let Some(parent) = out_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&out_path, &buf);
+            self.screenshot_out = None;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        self.screenshot_frame_counter = self.screenshot_frame_counter.saturating_add(1);
+        if self.screenshot_frame_counter >= 4 && !self.screenshot_requested {
+            self.screenshot_requested = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
+        }
+        ctx.request_repaint();
     }
 
     /// Persists user preferences to `~/.config/audacity-rs/audacity-rs.cfg`.
@@ -614,26 +753,46 @@ impl AudacityApp {
         resp.on_hover_text(tooltip).clicked()
     }
 
-    /// Draws a single compact calibrated `-54..0 dB` meter row (Recording or Playback) matching Audacity 3.7.9.
+    /// Draws a subtle Audacity 6-dot vertical toolbar drag grabber.
+    fn draw_toolbar_grabber(ui: &mut egui::Ui, height: f32, light_theme: bool) {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(8.0, height), Sense::hover());
+        let p = ui.painter();
+        let col = if light_theme {
+            Color32::from_rgb(164, 170, 182)
+        } else {
+            Color32::from_rgb(86, 92, 108)
+        };
+        let cx = rect.center().x;
+        let cy = rect.center().y;
+        for row in -1..=1 {
+            for col_i in [-1.5_f32, 1.5] {
+                p.circle_filled(Pos2::new(cx + col_i, cy + (row as f32) * 5.0), 1.1, col);
+            }
+        }
+    }
+
+    /// Draws a single calibrated `-54..0 dB` meter row (Recording or Playback) that expands to
+    /// `width`, matching Audacity 3.7.9's dual-channel meter with ticks, spaced L/R labels & thumb.
     fn draw_single_meter_row(
         ui: &mut egui::Ui,
+        width: f32,
         is_mic: bool,
         left: MeterReading,
         right: MeterReading,
         light_theme: bool,
     ) {
-        let width = 238.0_f32;
-        let height = 22.0_f32;
+        let height = 27.0_f32;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
         let p = ui.painter_at(rect);
 
-        let (bg, border, icon_col, text_col, bar_bg) = if light_theme {
+        let (bg, border, icon_col, text_col, bar_bg, tick_col) = if light_theme {
             (
-                Color32::from_rgb(236, 238, 244),
-                Color32::from_rgb(186, 192, 204),
-                Color32::from_rgb(52, 58, 70),
-                Color32::from_rgb(65, 70, 82),
-                Color32::from_rgb(216, 220, 230),
+                Color32::from_rgb(240, 241, 245),
+                Color32::from_rgb(174, 180, 192),
+                Color32::from_rgb(48, 54, 66),
+                Color32::from_rgb(56, 62, 74),
+                Color32::from_rgb(218, 222, 232),
+                Color32::from_rgb(126, 132, 146),
             )
         } else {
             (
@@ -642,6 +801,7 @@ impl AudacityApp {
                 Color32::from_rgb(210, 218, 230),
                 Color32::from_rgb(185, 195, 212),
                 Color32::from_rgb(20, 22, 28),
+                Color32::from_rgb(110, 118, 134),
             )
         };
 
@@ -649,21 +809,21 @@ impl AudacityApp {
         p.rect_stroke(rect, 2.0, Stroke::new(1.0_f32, border));
 
         // Left icon: Mic (recording) or Speaker (playback)
-        let ic = Pos2::new(rect.left() + 10.0, rect.center().y);
+        let ic = Pos2::new(rect.left() + 11.0, rect.center().y);
         if is_mic {
             p.rect_filled(
-                Rect::from_center_size(Pos2::new(ic.x, ic.y - 2.0), Vec2::new(4.5, 7.5)),
-                2.0,
+                Rect::from_center_size(Pos2::new(ic.x, ic.y - 2.0), Vec2::new(5.0, 8.0)),
+                2.2,
                 icon_col,
             );
             p.line_segment(
-                [Pos2::new(ic.x, ic.y + 3.0), Pos2::new(ic.x, ic.y + 6.0)],
+                [Pos2::new(ic.x, ic.y + 3.0), Pos2::new(ic.x, ic.y + 6.5)],
                 Stroke::new(1.3_f32, icon_col),
             );
             p.line_segment(
                 [
-                    Pos2::new(ic.x - 3.0, ic.y + 6.0),
-                    Pos2::new(ic.x + 3.0, ic.y + 6.0),
+                    Pos2::new(ic.x - 3.5, ic.y + 6.5),
+                    Pos2::new(ic.x + 3.5, ic.y + 6.5),
                 ],
                 Stroke::new(1.3_f32, icon_col),
             );
@@ -682,9 +842,9 @@ impl AudacityApp {
             p.add(egui::Shape::convex_polygon(cone, icon_col, Stroke::NONE));
         }
 
-        // L/R labels + calibrated -54..0 dB scale
-        let bar_left = rect.left() + 28.0;
-        let bar_w = width - 34.0;
+        // L/R labels (cleanly separated vertically) + calibrated -54..0 dB scale + ticks
+        let bar_left = rect.left() + 34.0;
+        let bar_w = (width - 44.0).max(120.0);
         for db in [-54, -48, -42, -36, -30, -24, -18, -12, -6, 0] {
             let frac = ((db as f32) + 60.0) / 60.0;
             let x = bar_left + bar_w * frac;
@@ -692,23 +852,30 @@ impl AudacityApp {
                 Pos2::new(x, rect.top() + 1.0),
                 egui::Align2::CENTER_TOP,
                 format!("{db}"),
-                egui::FontId::monospace(7.5),
+                egui::FontId::monospace(8.0),
                 text_col,
+            );
+            p.line_segment(
+                [
+                    Pos2::new(x, rect.top() + 9.5),
+                    Pos2::new(x, rect.top() + 12.0),
+                ],
+                Stroke::new(1.0_f32, tick_col),
             );
         }
 
         for (idx, (lbl, r)) in [("L", left), ("R", right)].iter().enumerate() {
-            let y0 = rect.top() + 10.5 + (idx as f32) * 5.2;
+            let y0 = rect.top() + 12.0 + (idx as f32) * 7.2;
             p.text(
-                Pos2::new(rect.left() + 20.0, y0 + 2.0),
+                Pos2::new(rect.left() + 22.0, y0 + 2.8),
                 egui::Align2::LEFT_CENTER,
                 *lbl,
-                egui::FontId::monospace(7.0),
+                egui::FontId::monospace(7.5),
                 text_col,
             );
             let bar_rect = Rect::from_min_max(
                 Pos2::new(bar_left, y0),
-                Pos2::new(bar_left + bar_w, y0 + 4.2),
+                Pos2::new(bar_left + bar_w, y0 + 5.6),
             );
             p.rect_filled(bar_rect, 1.0, bar_bg);
 
@@ -735,14 +902,57 @@ impl AudacityApp {
             if rms_frac > 0.0 {
                 p.rect_filled(
                     Rect::from_min_max(
-                        Pos2::new(bar_rect.left(), bar_rect.top() + 0.8),
-                        Pos2::new(bar_rect.left() + bar_w * rms_frac, bar_rect.bottom() - 0.8),
+                        Pos2::new(bar_rect.left(), bar_rect.top() + 1.0),
+                        Pos2::new(bar_rect.left() + bar_w * rms_frac, bar_rect.bottom() - 1.0),
                     ),
                     1.0,
                     Color32::from_rgba_unmultiplied(255, 255, 255, 95),
                 );
             }
         }
+        // Inline Audacity 3.7.9 volume slider thumb dot at right edge (100% level)
+        let thumb_c = Pos2::new(bar_left + bar_w - 1.0, rect.top() + 18.5);
+        p.circle(
+            thumb_c,
+            4.0,
+            if light_theme {
+                Color32::WHITE
+            } else {
+                Color32::from_rgb(66, 72, 86)
+            },
+            Stroke::new(1.2_f32, icon_col),
+        );
+    }
+
+    /// High-contrast Audacity 3.7.9 Light / Dark `egui::Visuals` so checkboxes, radio buttons,
+    /// slider grooves, and button borders remain sharp and legible in Light Mode.
+    fn audacity_visuals(light: bool) -> egui::Visuals {
+        let mut v = if light {
+            egui::Visuals::light()
+        } else {
+            egui::Visuals::dark()
+        };
+        v.slider_trailing_fill = true;
+        if light {
+            v.panel_fill = Color32::from_rgb(240, 241, 244);
+            v.window_fill = Color32::from_rgb(244, 245, 248);
+            v.extreme_bg_color = Color32::WHITE;
+            v.faint_bg_color = Color32::from_rgb(232, 234, 240);
+            v.widgets.noninteractive.bg_fill = Color32::from_rgb(240, 241, 244);
+            v.widgets.noninteractive.bg_stroke =
+                Stroke::new(1.0_f32, Color32::from_rgb(180, 185, 196));
+            v.widgets.inactive.bg_fill = Color32::from_rgb(228, 231, 238);
+            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(232, 235, 242);
+            v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(138, 144, 158));
+            v.widgets.inactive.fg_stroke = Stroke::new(1.2_f32, Color32::from_rgb(38, 42, 52));
+            v.widgets.hovered.bg_fill = Color32::from_rgb(214, 224, 240);
+            v.widgets.hovered.bg_stroke = Stroke::new(1.2_f32, Color32::from_rgb(66, 122, 212));
+            v.widgets.active.bg_fill = Color32::from_rgb(192, 212, 242);
+            v.widgets.active.bg_stroke = Stroke::new(1.2_f32, Color32::from_rgb(46, 102, 198));
+            v.selection.bg_fill = Color32::from_rgb(54, 118, 214);
+            v.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+        }
+        v
     }
 
     fn draw_menu_bar(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
@@ -771,7 +981,11 @@ impl AudacityApp {
                     self.save_project(true);
                     ui.close_menu();
                 }
-                if ui.button("Close").clicked() {
+                if ui.button("Backup Project...").clicked() {
+                    self.save_project(true);
+                    ui.close_menu();
+                }
+                if ui.button("Close Project").clicked() {
                     self.new_project();
                     ui.close_menu();
                 }
@@ -1589,6 +1803,10 @@ impl AudacityApp {
                         };
                         ui.close_menu();
                     }
+                    if ui.button("Legacy Limiter...").clicked() {
+                        self.dispatch(Command::Limiter { limit_db: -1.0 });
+                        ui.close_menu();
+                    }
                 });
             });
 
@@ -1707,26 +1925,39 @@ impl AudacityApp {
         } else {
             Color32::from_rgb(220, 226, 236)
         };
-        let btn_sz = Vec2::new(38.0, 38.0);
-        let small_sz = Vec2::new(22.0, 21.0);
+        let muted_fg = if self.light_theme {
+            Color32::from_rgb(164, 170, 182)
+        } else {
+            Color32::from_rgb(92, 98, 112)
+        };
+        let has_audio = !self.session.tracks.is_empty();
+        let can_stop = self.player.is_playing() || self.recorder.is_recording() || self.paused;
+        let btn_sz = Vec2::new(42.0, 44.0);
+        let small_sz = Vec2::new(24.0, 22.0);
         let light = self.light_theme;
         let screen_w = ctx.screen_rect().width();
 
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
+            Self::draw_toolbar_grabber(ui, 44.0, light);
 
             // Pause
             if Self::transport_icon_button(ui, btn_sz, self.paused, light, "Pause", |p, r| {
                 let c = r.center();
+                let col = if has_audio || can_stop {
+                    icon_fg
+                } else {
+                    muted_fg
+                };
                 p.rect_filled(
                     Rect::from_center_size(Pos2::new(c.x - 4.0, c.y), Vec2::new(3.5, 13.0)),
                     0.5,
-                    icon_fg,
+                    col,
                 );
                 p.rect_filled(
                     Rect::from_center_size(Pos2::new(c.x + 4.0, c.y), Vec2::new(3.5, 13.0)),
                     0.5,
-                    icon_fg,
+                    col,
                 );
             }) {
                 if self.player.is_playing() {
@@ -1747,21 +1978,25 @@ impl AudacityApp {
                     Pos2::new(c.x - 5.0, c.y + 7.0),
                     Pos2::new(c.x + 7.0, c.y),
                 ];
-                p.add(egui::Shape::convex_polygon(
-                    tri,
-                    Color32::from_rgb(46, 168, 86),
-                    Stroke::NONE,
-                ));
+                let play_col = if has_audio {
+                    Color32::from_rgb(46, 168, 86)
+                } else if light {
+                    Color32::from_rgb(168, 192, 184)
+                } else {
+                    Color32::from_rgb(76, 102, 92)
+                };
+                p.add(egui::Shape::convex_polygon(tri, play_col, Stroke::NONE));
             }) {
                 self.start_playback();
             }
 
             // Stop
             if Self::transport_icon_button(ui, btn_sz, false, light, "Stop", |p, r| {
+                let col = if can_stop { icon_fg } else { muted_fg };
                 p.rect_filled(
                     Rect::from_center_size(r.center(), Vec2::splat(12.0)),
                     1.0,
-                    icon_fg,
+                    col,
                 );
             }) {
                 self.stop_playback(screen_w);
@@ -1770,17 +2005,18 @@ impl AudacityApp {
             // Skip to Start
             if Self::transport_icon_button(ui, btn_sz, false, light, "Skip to Start", |p, r| {
                 let c = r.center();
+                let col = if has_audio { icon_fg } else { muted_fg };
                 p.rect_filled(
                     Rect::from_center_size(Pos2::new(c.x - 6.0, c.y), Vec2::new(2.5, 12.0)),
                     0.0,
-                    icon_fg,
+                    col,
                 );
                 let tri = vec![
                     Pos2::new(c.x + 6.0, c.y - 6.0),
                     Pos2::new(c.x + 6.0, c.y + 6.0),
                     Pos2::new(c.x - 3.5, c.y),
                 ];
-                p.add(egui::Shape::convex_polygon(tri, icon_fg, Stroke::NONE));
+                p.add(egui::Shape::convex_polygon(tri, col, Stroke::NONE));
             }) {
                 self.player.seek_seconds(0.0);
                 self.set_selection(0.0, 0.0);
@@ -1789,17 +2025,18 @@ impl AudacityApp {
             // Skip to End
             if Self::transport_icon_button(ui, btn_sz, false, light, "Skip to End", |p, r| {
                 let c = r.center();
+                let col = if has_audio { icon_fg } else { muted_fg };
                 p.rect_filled(
                     Rect::from_center_size(Pos2::new(c.x + 6.0, c.y), Vec2::new(2.5, 12.0)),
                     0.0,
-                    icon_fg,
+                    col,
                 );
                 let tri = vec![
                     Pos2::new(c.x - 6.0, c.y - 6.0),
                     Pos2::new(c.x - 6.0, c.y + 6.0),
                     Pos2::new(c.x + 3.5, c.y),
                 ];
-                p.add(egui::Shape::convex_polygon(tri, icon_fg, Stroke::NONE));
+                p.add(egui::Shape::convex_polygon(tri, col, Stroke::NONE));
             }) {
                 let end = self.session.duration_sec();
                 self.player.seek_seconds(end);
@@ -1968,45 +2205,74 @@ impl AudacityApp {
                 });
             });
 
-            ui.separator();
+            Self::draw_toolbar_grabber(ui, 44.0, light);
 
-            // 2xN Audacity Edit & Zoom Toolbar icons
+            // Symmetric 2x6 Audacity Edit & Zoom Vector Icon Toolbar (zero ASCII letters, zero gaps)
+            let s_ico = Stroke::new(1.3_f32, icon_fg);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
                 ui.horizontal(|ui| {
+                    // Cut (vector scissors)
                     if Self::transport_icon_button(ui, small_sz, false, light, "Cut", |p, r| {
-                        p.text(
-                            r.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "X",
-                            egui::FontId::monospace(10.5),
-                            icon_fg,
+                        let c = r.center();
+                        p.circle_stroke(Pos2::new(c.x - 4.0, c.y + 4.0), 2.2, s_ico);
+                        p.circle_stroke(Pos2::new(c.x + 4.0, c.y + 4.0), 2.2, s_ico);
+                        p.line_segment(
+                            [
+                                Pos2::new(c.x - 3.0, c.y + 2.0),
+                                Pos2::new(c.x + 4.0, c.y - 5.0),
+                            ],
+                            s_ico,
+                        );
+                        p.line_segment(
+                            [
+                                Pos2::new(c.x + 3.0, c.y + 2.0),
+                                Pos2::new(c.x - 4.0, c.y - 5.0),
+                            ],
+                            s_ico,
                         );
                     }) {
                         self.dispatch(Command::Cut);
                     }
+                    // Copy (overlapping pages)
                     if Self::transport_icon_button(ui, small_sz, false, light, "Copy", |p, r| {
-                        p.text(
-                            r.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "C",
-                            egui::FontId::monospace(10.5),
-                            icon_fg,
+                        let c = r.center();
+                        p.rect_stroke(
+                            Rect::from_center_size(
+                                Pos2::new(c.x - 2.0, c.y - 1.5),
+                                Vec2::new(7.0, 9.0),
+                            ),
+                            1.0,
+                            s_ico,
+                        );
+                        p.rect_stroke(
+                            Rect::from_center_size(
+                                Pos2::new(c.x + 2.0, c.y + 1.5),
+                                Vec2::new(7.0, 9.0),
+                            ),
+                            1.0,
+                            s_ico,
                         );
                     }) {
                         self.dispatch(Command::Copy);
                     }
+                    // Paste (clipboard)
                     if Self::transport_icon_button(ui, small_sz, false, light, "Paste", |p, r| {
-                        p.text(
-                            r.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "V",
-                            egui::FontId::monospace(10.5),
+                        let c = r.center();
+                        p.rect_stroke(
+                            Rect::from_center_size(Pos2::new(c.x, c.y + 1.0), Vec2::new(9.0, 10.0)),
+                            1.0,
+                            s_ico,
+                        );
+                        p.rect_filled(
+                            Rect::from_center_size(Pos2::new(c.x, c.y - 4.5), Vec2::new(5.0, 2.5)),
+                            0.5,
                             icon_fg,
                         );
                     }) {
                         self.dispatch(Command::Paste);
                     }
+                    // Trim Audio (bracketed waveform)
                     if Self::transport_icon_button(
                         ui,
                         small_sz,
@@ -2014,17 +2280,41 @@ impl AudacityApp {
                         light,
                         "Trim Audio",
                         |p, r| {
-                            p.text(
-                                r.center(),
-                                egui::Align2::CENTER_CENTER,
-                                "|x|",
-                                egui::FontId::monospace(8.5),
-                                icon_fg,
+                            let c = r.center();
+                            p.line_segment(
+                                [
+                                    Pos2::new(c.x - 6.0, c.y - 5.0),
+                                    Pos2::new(c.x - 6.0, c.y + 5.0),
+                                ],
+                                s_ico,
+                            );
+                            p.line_segment(
+                                [
+                                    Pos2::new(c.x + 6.0, c.y - 5.0),
+                                    Pos2::new(c.x + 6.0, c.y + 5.0),
+                                ],
+                                s_ico,
+                            );
+                            p.line_segment(
+                                [Pos2::new(c.x - 3.0, c.y), Pos2::new(c.x - 1.0, c.y - 4.0)],
+                                s_ico,
+                            );
+                            p.line_segment(
+                                [
+                                    Pos2::new(c.x - 1.0, c.y - 4.0),
+                                    Pos2::new(c.x + 1.0, c.y + 4.0),
+                                ],
+                                s_ico,
+                            );
+                            p.line_segment(
+                                [Pos2::new(c.x + 1.0, c.y + 4.0), Pos2::new(c.x + 3.0, c.y)],
+                                s_ico,
                             );
                         },
                     ) {
                         self.dispatch(Command::Trim);
                     }
+                    // Silence Audio (flat center gap between waveform edges)
                     if Self::transport_icon_button(
                         ui,
                         small_sz,
@@ -2034,49 +2324,100 @@ impl AudacityApp {
                         |p, r| {
                             let c = r.center();
                             p.line_segment(
-                                [Pos2::new(c.x - 6.0, c.y), Pos2::new(c.x + 6.0, c.y)],
-                                Stroke::new(1.5_f32, icon_fg),
+                                [
+                                    Pos2::new(c.x - 7.0, c.y - 3.5),
+                                    Pos2::new(c.x - 7.0, c.y + 3.5),
+                                ],
+                                s_ico,
+                            );
+                            p.line_segment(
+                                [Pos2::new(c.x - 4.0, c.y), Pos2::new(c.x + 4.0, c.y)],
+                                s_ico,
+                            );
+                            p.line_segment(
+                                [
+                                    Pos2::new(c.x + 7.0, c.y - 3.5),
+                                    Pos2::new(c.x + 7.0, c.y + 3.5),
+                                ],
+                                s_ico,
                             );
                         },
                     ) {
                         self.dispatch(Command::SilenceAudio);
                     }
+                    // Undo (left curved arrow)
                     if Self::transport_icon_button(ui, small_sz, false, light, "Undo", |p, r| {
-                        p.text(
-                            r.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "↩",
-                            egui::FontId::proportional(11.0),
-                            icon_fg,
+                        let c = r.center();
+                        let col = if self.session.undo.can_undo() {
+                            icon_fg
+                        } else {
+                            muted_fg
+                        };
+                        let st = Stroke::new(1.5_f32, col);
+                        p.line_segment(
+                            [
+                                Pos2::new(c.x - 5.0, c.y - 1.0),
+                                Pos2::new(c.x + 4.0, c.y - 1.0),
+                            ],
+                            st,
+                        );
+                        p.line_segment(
+                            [
+                                Pos2::new(c.x + 4.0, c.y - 1.0),
+                                Pos2::new(c.x + 4.0, c.y + 4.0),
+                            ],
+                            st,
+                        );
+                        p.line_segment(
+                            [
+                                Pos2::new(c.x - 5.0, c.y - 1.0),
+                                Pos2::new(c.x - 1.5, c.y - 4.5),
+                            ],
+                            st,
+                        );
+                        p.line_segment(
+                            [
+                                Pos2::new(c.x - 5.0, c.y - 1.0),
+                                Pos2::new(c.x - 1.5, c.y + 2.5),
+                            ],
+                            st,
                         );
                     }) {
                         self.dispatch(Command::Undo);
                     }
-                    if Self::transport_icon_button(ui, small_sz, false, light, "Redo", |p, r| {
-                        p.text(
-                            r.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "↪",
-                            egui::FontId::proportional(11.0),
-                            icon_fg,
-                        );
-                    }) {
-                        self.dispatch(Command::Redo);
-                    }
                 });
                 ui.horizontal(|ui| {
+                    // Zoom In (magnifying glass +)
                     if Self::transport_icon_button(ui, small_sz, false, light, "Zoom In", |p, r| {
-                        p.text(
-                            r.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "+",
-                            egui::FontId::monospace(12.0),
-                            icon_fg,
+                        let c = r.center();
+                        let lens = Pos2::new(c.x - 1.5, c.y - 1.5);
+                        p.circle_stroke(lens, 4.5, s_ico);
+                        p.line_segment(
+                            [
+                                Pos2::new(lens.x + 3.2, lens.y + 3.2),
+                                Pos2::new(c.x + 6.0, c.y + 6.0),
+                            ],
+                            s_ico,
+                        );
+                        p.line_segment(
+                            [
+                                Pos2::new(lens.x - 2.2, lens.y),
+                                Pos2::new(lens.x + 2.2, lens.y),
+                            ],
+                            s_ico,
+                        );
+                        p.line_segment(
+                            [
+                                Pos2::new(lens.x, lens.y - 2.2),
+                                Pos2::new(lens.x, lens.y + 2.2),
+                            ],
+                            s_ico,
                         );
                     }) {
                         self.zoom.zoom_by(1.5);
                         self.spec_cache.clear();
                     }
+                    // Zoom Out (magnifying glass -)
                     if Self::transport_icon_button(
                         ui,
                         small_sz,
@@ -2084,18 +2425,29 @@ impl AudacityApp {
                         light,
                         "Zoom Out",
                         |p, r| {
-                            p.text(
-                                r.center(),
-                                egui::Align2::CENTER_CENTER,
-                                "-",
-                                egui::FontId::monospace(12.0),
-                                icon_fg,
+                            let c = r.center();
+                            let lens = Pos2::new(c.x - 1.5, c.y - 1.5);
+                            p.circle_stroke(lens, 4.5, s_ico);
+                            p.line_segment(
+                                [
+                                    Pos2::new(lens.x + 3.2, lens.y + 3.2),
+                                    Pos2::new(c.x + 6.0, c.y + 6.0),
+                                ],
+                                s_ico,
+                            );
+                            p.line_segment(
+                                [
+                                    Pos2::new(lens.x - 2.2, lens.y),
+                                    Pos2::new(lens.x + 2.2, lens.y),
+                                ],
+                                s_ico,
                             );
                         },
                     ) {
                         self.zoom.zoom_by(1.0 / 1.5);
                         self.spec_cache.clear();
                     }
+                    // Fit Selection to Width (inward brackets + arrows)
                     if Self::transport_icon_button(
                         ui,
                         small_sz,
@@ -2103,17 +2455,31 @@ impl AudacityApp {
                         light,
                         "Fit Selection to Width",
                         |p, r| {
-                            p.text(
-                                r.center(),
-                                egui::Align2::CENTER_CENTER,
-                                "[+]",
-                                egui::FontId::monospace(8.5),
-                                icon_fg,
+                            let c = r.center();
+                            p.line_segment(
+                                [
+                                    Pos2::new(c.x - 6.0, c.y - 4.0),
+                                    Pos2::new(c.x - 6.0, c.y + 4.0),
+                                ],
+                                s_ico,
                             );
+                            p.line_segment(
+                                [
+                                    Pos2::new(c.x + 6.0, c.y - 4.0),
+                                    Pos2::new(c.x + 6.0, c.y + 4.0),
+                                ],
+                                s_ico,
+                            );
+                            p.line_segment(
+                                [Pos2::new(c.x - 4.0, c.y), Pos2::new(c.x + 4.0, c.y)],
+                                s_ico,
+                            );
+                            p.circle_filled(c, 1.5, icon_fg);
                         },
                     ) {
                         self.zoom_to_selection(screen_w);
                     }
+                    // Fit Project to Width (double arrow)
                     if Self::transport_icon_button(
                         ui,
                         small_sz,
@@ -2121,17 +2487,32 @@ impl AudacityApp {
                         light,
                         "Fit Project to Width",
                         |p, r| {
-                            p.text(
-                                r.center(),
-                                egui::Align2::CENTER_CENTER,
-                                "<->",
-                                egui::FontId::monospace(8.5),
-                                icon_fg,
+                            let c = r.center();
+                            p.line_segment(
+                                [Pos2::new(c.x - 6.5, c.y), Pos2::new(c.x + 6.5, c.y)],
+                                s_ico,
+                            );
+                            p.line_segment(
+                                [Pos2::new(c.x - 6.5, c.y), Pos2::new(c.x - 3.5, c.y - 3.0)],
+                                s_ico,
+                            );
+                            p.line_segment(
+                                [Pos2::new(c.x - 6.5, c.y), Pos2::new(c.x - 3.5, c.y + 3.0)],
+                                s_ico,
+                            );
+                            p.line_segment(
+                                [Pos2::new(c.x + 6.5, c.y), Pos2::new(c.x + 3.5, c.y - 3.0)],
+                                s_ico,
+                            );
+                            p.line_segment(
+                                [Pos2::new(c.x + 6.5, c.y), Pos2::new(c.x + 3.5, c.y + 3.0)],
+                                s_ico,
                             );
                         },
                     ) {
                         self.zoom_fit(screen_w);
                     }
+                    // Zoom Toggle (magnifying glass dot)
                     if Self::transport_icon_button(
                         ui,
                         small_sz,
@@ -2139,24 +2520,68 @@ impl AudacityApp {
                         light,
                         "Zoom Toggle",
                         |p, r| {
-                            p.text(
-                                r.center(),
-                                egui::Align2::CENTER_CENTER,
-                                "Z",
-                                egui::FontId::monospace(10.0),
-                                icon_fg,
+                            let c = r.center();
+                            let lens = Pos2::new(c.x - 1.5, c.y - 1.5);
+                            p.circle_stroke(lens, 4.5, s_ico);
+                            p.line_segment(
+                                [
+                                    Pos2::new(lens.x + 3.2, lens.y + 3.2),
+                                    Pos2::new(c.x + 6.0, c.y + 6.0),
+                                ],
+                                s_ico,
                             );
+                            p.circle_filled(lens, 1.4, icon_fg);
                         },
                     ) {
                         self.zoom_toggle();
                     }
+                    // Redo (right curved arrow)
+                    if Self::transport_icon_button(ui, small_sz, false, light, "Redo", |p, r| {
+                        let c = r.center();
+                        let col = if self.session.undo.can_redo() {
+                            icon_fg
+                        } else {
+                            muted_fg
+                        };
+                        let st = Stroke::new(1.5_f32, col);
+                        p.line_segment(
+                            [
+                                Pos2::new(c.x - 4.0, c.y - 1.0),
+                                Pos2::new(c.x + 5.0, c.y - 1.0),
+                            ],
+                            st,
+                        );
+                        p.line_segment(
+                            [
+                                Pos2::new(c.x - 4.0, c.y - 1.0),
+                                Pos2::new(c.x - 4.0, c.y + 4.0),
+                            ],
+                            st,
+                        );
+                        p.line_segment(
+                            [
+                                Pos2::new(c.x + 5.0, c.y - 1.0),
+                                Pos2::new(c.x + 1.5, c.y - 4.5),
+                            ],
+                            st,
+                        );
+                        p.line_segment(
+                            [
+                                Pos2::new(c.x + 5.0, c.y - 1.0),
+                                Pos2::new(c.x + 1.5, c.y + 2.5),
+                            ],
+                            st,
+                        );
+                    }) {
+                        self.dispatch(Command::Redo);
+                    }
                 });
             });
 
-            ui.separator();
+            Self::draw_toolbar_grabber(ui, 44.0, light);
 
-            // Audio Setup toolbar dropdown (matching Audacity 3.7.9 Audio Setup button!)
-            ui.menu_button("Audio Setup ▾", |ui| {
+            // Audio Setup toolbar dropdown (zero Unicode tofu glyphs!)
+            ui.menu_button("Audio Setup", |ui| {
                 ui.menu_button("Playback Device", |ui| {
                     let cur = self.player.output_device_name().map(str::to_owned);
                     if ui.selectable_label(cur.is_none(), "Default").clicked() {
@@ -2201,7 +2626,7 @@ impl AudacityApp {
                 }
             });
 
-            // Right-aligned dual stacked Audacity 3.7.9 meters: Recording (Mic) above Playback (Speaker)!
+            // Full-width dual stacked Audacity 3.7.9 meters: Recording (Mic) above Playback (Speaker)!
             let rec_meters = if self.recorder.is_recording() {
                 self.recorder.live_meters()
             } else {
@@ -2210,14 +2635,21 @@ impl AudacityApp {
             let play_meters = if self.player.is_playing() {
                 self.player.live_meters()
             } else {
-                (self.meter_left, self.meter_right)
+                (measure_peak_rms(&[]), measure_peak_rms(&[]))
             };
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    Self::draw_single_meter_row(ui, true, rec_meters.0, rec_meters.1, light);
-                    Self::draw_single_meter_row(ui, false, play_meters.0, play_meters.1, light);
-                });
+            Self::draw_toolbar_grabber(ui, 44.0, light);
+            let meter_w = (ui.available_width() - 6.0).max(260.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                Self::draw_single_meter_row(ui, meter_w, true, rec_meters.0, rec_meters.1, light);
+                Self::draw_single_meter_row(
+                    ui,
+                    meter_w,
+                    false,
+                    play_meters.0,
+                    play_meters.1,
+                    light,
+                );
             });
         });
     }
@@ -2437,11 +2869,7 @@ impl AudacityApp {
 
     /// Renders a complete UI frame into `ctx` (shared by live desktop app & headless UI tests).
     pub fn render_ui(&mut self, ctx: &egui::Context) {
-        ctx.set_visuals(if self.light_theme {
-            egui::Visuals::light()
-        } else {
-            egui::Visuals::dark()
-        });
+        ctx.set_visuals(Self::audacity_visuals(self.light_theme));
         self.sync_track_ui_state();
 
         // Handle drag-and-drop audio / .aup3 files onto the window
@@ -2485,99 +2913,191 @@ impl AudacityApp {
             self.draw_transport_toolbar(ctx, ui);
         });
 
-        // Bottom Tempo / Time Signature / Snap / Selection Toolbar + Verbatim Status Bar
+        // Bottom Tempo / Time Signature / Snap / Selection Toolbar (2-row stacked Audacity 3.7.9 layout) + Verbatim Status Bar
         egui::TopBottomPanel::bottom("bottom_panel").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Tempo");
-                ui.add(
-                    egui::DragValue::new(&mut self.tempo_bpm)
-                        .range(30.0..=300.0)
-                        .speed(0.5)
-                        .fixed_decimals(0),
+            // Docked slim horizontal timeline scrollbar gutter right above the bottom toolbar
+            let dur = self.session.duration_sec();
+            let sb_bg = if self.light_theme {
+                Color32::from_rgb(226, 229, 236)
+            } else {
+                Color32::from_rgb(28, 31, 38)
+            };
+            let sb_thumb = if self.light_theme {
+                Color32::from_rgb(162, 168, 180)
+            } else {
+                Color32::from_rgb(86, 94, 110)
+            };
+            let (sb_rect, sb_resp) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width(), 12.0),
+                Sense::click_and_drag(),
+            );
+            let sbp = ui.painter_at(sb_rect);
+            sbp.rect_filled(sb_rect, 0.0, sb_bg);
+            if dur > 0.0 {
+                let track_left = sb_rect.left() + LEFT_GUTTER_WIDTH;
+                let track_w = (sb_rect.right() - track_left).max(40.0);
+                let vis_sec = f64::from(track_w) / self.zoom.zoom().max(1.0);
+                let thumb_frac = (vis_sec / dur).clamp(0.12, 1.0) as f32;
+                let thumb_w = (track_w * thumb_frac).max(28.0);
+                let pos_frac = (self.zoom.hpos / dur.max(1e-6)).clamp(0.0, 1.0) as f32;
+                let tx0 = track_left + pos_frac * (track_w - thumb_w);
+                sbp.rect_filled(
+                    Rect::from_min_max(
+                        Pos2::new(tx0, sb_rect.top() + 2.0),
+                        Pos2::new(tx0 + thumb_w, sb_rect.bottom() - 2.0),
+                    ),
+                    4.0,
+                    sb_thumb,
                 );
-                ui.separator();
-                ui.label("Time Signature");
-                ui.add(egui::DragValue::new(&mut self.time_sig_num).range(1..=16));
-                ui.label("/");
-                egui::ComboBox::from_id_salt("time_sig_den")
-                    .width(42.0)
-                    .selected_text(format!("{}", self.time_sig_den))
-                    .show_ui(ui, |ui| {
-                        for d in [2_u8, 4, 8, 16] {
-                            ui.selectable_value(&mut self.time_sig_den, d, format!("{d}"));
-                        }
+                if sb_resp.dragged() || sb_resp.clicked() {
+                    if let Some(pos) = sb_resp.interact_pointer_pos() {
+                        let f = ((pos.x - track_left) / track_w).clamp(0.0, 1.0);
+                        self.zoom.hpos = f64::from(f) * dur;
+                        self.spec_cache.clear();
+                    }
+                }
+            }
+
+            ui.add_space(3.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                Self::draw_toolbar_grabber(ui, 38.0, self.light_theme);
+
+                // Tempo column (label stacked above stepper input)
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(egui::RichText::new("Tempo").size(10.5));
+                    ui.add(
+                        egui::DragValue::new(&mut self.tempo_bpm)
+                            .range(30.0..=300.0)
+                            .speed(0.5)
+                            .fixed_decimals(0),
+                    );
+                });
+
+                // Time Signature column
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(egui::RichText::new("Time Signature").size(10.5));
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        ui.add(egui::DragValue::new(&mut self.time_sig_num).range(1..=16));
+                        ui.label("/");
+                        egui::ComboBox::from_id_salt("time_sig_den")
+                            .width(44.0)
+                            .selected_text(format!("{}", self.time_sig_den))
+                            .show_ui(ui, |ui| {
+                                for d in [2_u8, 4, 8, 16] {
+                                    ui.selectable_value(&mut self.time_sig_den, d, format!("{d}"));
+                                }
+                            });
                     });
+                });
+
                 ui.separator();
-                ui.checkbox(&mut self.snap_enabled, "Snap");
-                egui::ComboBox::from_id_salt("snap_unit")
-                    .width(86.0)
-                    .selected_text(self.snap_unit.label())
-                    .show_ui(ui, |ui| {
-                        for unit in [
-                            SnapUnit::Quarter,
-                            SnapUnit::Eighth,
-                            SnapUnit::Sixteenth,
-                            SnapUnit::Seconds,
-                            SnapUnit::Milliseconds,
-                            SnapUnit::Samples,
-                        ] {
-                            ui.selectable_value(&mut self.snap_unit, unit, unit.label());
-                        }
+                Self::draw_toolbar_grabber(ui, 38.0, self.light_theme);
+
+                // Snap column (checkbox over unit dropdown, dimmed when Snap is off)
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.checkbox(&mut self.snap_enabled, "Snap");
+                    ui.add_enabled_ui(self.snap_enabled, |ui| {
+                        egui::ComboBox::from_id_salt("snap_unit")
+                            .width(88.0)
+                            .selected_text(self.snap_unit.label())
+                            .show_ui(ui, |ui| {
+                                for unit in [
+                                    SnapUnit::Quarter,
+                                    SnapUnit::Eighth,
+                                    SnapUnit::Sixteenth,
+                                    SnapUnit::Seconds,
+                                    SnapUnit::Milliseconds,
+                                    SnapUnit::Samples,
+                                ] {
+                                    ui.selectable_value(&mut self.snap_unit, unit, unit.label());
+                                }
+                            });
                     });
+                });
+
                 ui.separator();
-                // Editable Selection Start / End / Length numeric fields (Audacity Selection Toolbar)
+                Self::draw_toolbar_grabber(ui, 38.0, self.light_theme);
+
+                // Audacity Selection Toolbar columns: Start / End / Length + Audio Position
                 let mut sel_start = self.session.selection.t0();
                 let mut sel_end = self.session.selection.t1();
                 let mut sel_len = (sel_end - sel_start).max(0.0);
-                ui.label("Start");
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut sel_start)
-                            .range(0.0..=36000.0)
-                            .speed(0.01)
-                            .suffix(" s")
-                            .fixed_decimals(3),
-                    )
-                    .changed()
-                {
-                    self.set_selection(sel_start, sel_end.max(sel_start));
-                }
-                ui.label("End");
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut sel_end)
-                            .range(0.0..=36000.0)
-                            .speed(0.01)
-                            .suffix(" s")
-                            .fixed_decimals(3),
-                    )
-                    .changed()
-                {
-                    self.set_selection(sel_start.min(sel_end), sel_end);
-                }
-                ui.label("Length");
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut sel_len)
-                            .range(0.0..=36000.0)
-                            .speed(0.01)
-                            .suffix(" s")
-                            .fixed_decimals(3),
-                    )
-                    .changed()
-                {
-                    self.set_selection(sel_start, sel_start + sel_len);
-                }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(egui::RichText::new("Start").size(10.5));
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut sel_start)
+                                .range(0.0..=36000.0)
+                                .speed(0.01)
+                                .suffix(" s")
+                                .fixed_decimals(3),
+                        )
+                        .changed()
+                    {
+                        self.set_selection(sel_start, sel_end.max(sel_start));
+                    }
+                });
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(egui::RichText::new("End").size(10.5));
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut sel_end)
+                                .range(0.0..=36000.0)
+                                .speed(0.01)
+                                .suffix(" s")
+                                .fixed_decimals(3),
+                        )
+                        .changed()
+                    {
+                        self.set_selection(sel_start.min(sel_end), sel_end);
+                    }
+                });
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(egui::RichText::new("Length").size(10.5));
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut sel_len)
+                                .range(0.0..=36000.0)
+                                .speed(0.01)
+                                .suffix(" s")
+                                .fixed_decimals(3),
+                        )
+                        .changed()
+                    {
+                        self.set_selection(sel_start, sel_start + sel_len);
+                    }
+                });
+
                 ui.separator();
-                ui.label(
-                    egui::RichText::new(format!(
-                        "Audio Position: {}",
-                        format_timecode(self.player.playhead_seconds())
-                    ))
-                    .monospace()
-                    .size(11.0),
-                );
+
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(egui::RichText::new("Audio Position").size(10.5));
+                    egui::Frame::none()
+                        .fill(ui.visuals().extreme_bg_color)
+                        .stroke(ui.visuals().widgets.inactive.bg_stroke)
+                        .inner_margin(egui::Margin::symmetric(8.0, 2.0))
+                        .rounding(2.0)
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new(format_timecode(
+                                    self.player.playhead_seconds(),
+                                ))
+                                .monospace()
+                                .size(11.0),
+                            );
+                        });
+                });
             });
+            ui.add_space(2.0);
             ui.separator();
             ui.horizontal(|ui| {
                 ui.label(&self.status_message);
@@ -2631,12 +3151,17 @@ impl AudacityApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(workspace_bg))
             .show(ctx, |ui| {
+                let has_any_tracks = !self.session.tracks.is_empty()
+                    || self.session.time_track.is_some()
+                    || !self.session.note_tracks.is_empty()
+                    || self.recorder.is_recording();
                 draw_time_ruler(
                     ui,
                     &self.zoom,
                     playhead,
                     self.session.selection,
                     self.looping,
+                    has_any_tracks,
                     self.ruler_mode,
                     self.tempo_bpm,
                     self.time_sig_num,
@@ -2644,11 +3169,7 @@ impl AudacityApp {
                     &mut events,
                 );
 
-                if !self.session.tracks.is_empty()
-                    || self.session.time_track.is_some()
-                    || !self.session.note_tracks.is_empty()
-                    || self.recorder.is_recording()
-                {
+                if has_any_tracks {
                     let total_tracks = self.session.tracks.len();
                     let mono_flags: Vec<bool> = self
                         .session
@@ -2674,6 +3195,7 @@ impl AudacityApp {
                                 &mut self.view_modes[idx],
                                 self.collapsed_tracks[idx],
                                 idx == self.focused_track,
+                                self.show_realtime_effects,
                                 self.active_tool,
                                 self.show_clipping,
                                 self.show_rms,
@@ -2715,24 +3237,6 @@ impl AudacityApp {
                             &mut events,
                         );
                     });
-
-                    // Horizontal timeline pan scrollbar when project has audio
-                    let dur = self.session.duration_sec();
-                    if dur > 0.0 {
-                        ui.horizontal(|ui| {
-                            ui.add_space(LEFT_GUTTER_WIDTH);
-                            let mut hpos = self.zoom.hpos;
-                            ui.spacing_mut().slider_width =
-                                (ui.available_width() - 80.0).max(120.0);
-                            if ui
-                                .add(egui::Slider::new(&mut hpos, 0.0..=dur).show_value(false))
-                                .changed()
-                            {
-                                self.zoom.hpos = hpos;
-                                self.spec_cache.clear();
-                            }
-                        });
-                    }
                 }
             });
 
@@ -2829,6 +3333,7 @@ impl AudacityApp {
             ctx,
             &mut self.show_mixer_board,
             &mut self.session.tracks,
+            self.player.is_playing(),
             self.light_theme,
         ) {
             self.refresh_mix_and_meters();
@@ -2914,6 +3419,7 @@ impl AudacityApp {
 impl eframe::App for AudacityApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.render_ui(ctx);
+        self.handle_screenshot_capture(ctx);
     }
 }
 
