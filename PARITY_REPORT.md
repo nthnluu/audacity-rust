@@ -2,7 +2,7 @@
 
 - **Reference Oracle:** `Audacity-3.7.9` (`86d74c7709`)
 - **Genuinely Verified Against Real Upstream C++ / Audacity Binary:** **9 / 12** crates
-- **Generated:** `2026-12-20 18:39 UTC`
+- **Generated:** `2026-12-20 18:49 UTC`
 
 > **Honesty & Anti-Drift Notice:** Only crates whose oracle compiles unmodified `reference/audacity/` C++ sources or runs the real Audacity 3.7.9 binary (`mod-script-pipe` / `.aup3`) are marked **verified**. Crates currently tested only against hand-written C++ mirror shims are marked **needs_real_oracle** and are blocked by `evals/gate.py` until re-verified against real Audacity 3.7.9.
 
@@ -27,8 +27,8 @@
 
 - **Total Tracked Audacity 3.7.9 Items:** `143` (Core C++ libs, 35 built-in C++ effects, 28 bundled stock effects, UI subsystems, recording & packaging)
 - **Verified Against Real Audacity 3.7.9:** `24`
-- **Implemented (Needs Real Audacity Verification):** `35`
-- **Not Yet Ported:** `84`
+- **Implemented (Needs Real Audacity Verification):** `61`
+- **Not Yet Ported:** `58`
 
 See [`plan/port_manifest.json`](plan/port_manifest.json) for the complete item-by-item inventory.
 

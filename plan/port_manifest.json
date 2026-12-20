@@ -1,6 +1,6 @@
 {
   "reference_tag": "Audacity-3.7.9",
-  "generated_at": "2026-12-20T18:39:43.971818+00:00",
+  "generated_at": "2026-12-20T18:49:31.137446+00:00",
   "excluded_scopes": [
     "Audacity Cloud / audio.com sync (lib-cloud-audiocom, lib-network-manager)",
     "Third-party external plugin binaries (Apple AudioUnits, Xfer VSTs, etc.)",
@@ -9,8 +9,8 @@
   "summary": {
     "total_items": 143,
     "verified_items": 24,
-    "needs_real_oracle_items": 35,
-    "pending_items": 84
+    "needs_real_oracle_items": 61,
+    "pending_items": 58
   },
   "items": [
     {
@@ -622,8 +622,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/AutoDuckBase.cpp",
       "upstream_loc": 401,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:BassTrebleBase",
@@ -640,8 +640,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/ChangePitchBase.cpp",
       "upstream_loc": 272,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:ChangeSpeedBase",
@@ -658,8 +658,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/ChangeTempoBase.cpp",
       "upstream_loc": 135,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:ClickRemovalBase",
@@ -667,8 +667,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/ClickRemovalBase.cpp",
       "upstream_loc": 268,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:CompressorInstance",
@@ -721,8 +721,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/EqualizationBase.cpp",
       "upstream_loc": 455,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:Fade",
@@ -793,8 +793,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/NoiseReductionBase.cpp",
       "upstream_loc": 1071,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:NormalizeBase",
@@ -811,8 +811,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/PaulstretchBase.cpp",
       "upstream_loc": 501,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:PhaserBase",
@@ -910,8 +910,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/StereoToMono.cpp",
       "upstream_loc": 162,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-commands/src/session.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:TimeScaleBase",
@@ -1000,8 +1000,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/adjustable-fade.ny",
       "upstream_loc": 211,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:beat",
@@ -1009,8 +1009,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/beat.ny",
       "upstream_loc": 43,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:clipfix",
@@ -1018,8 +1018,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/clipfix.ny",
       "upstream_loc": 108,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:crossfadeclips",
@@ -1027,8 +1027,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/crossfadeclips.ny",
       "upstream_loc": 132,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:crossfadetracks",
@@ -1045,8 +1045,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/delay.ny",
       "upstream_loc": 139,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:equalabel",
@@ -1054,8 +1054,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/equalabel.ny",
       "upstream_loc": 167,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-commands/src/session.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:highpass",
@@ -1072,8 +1072,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/label-sounds.ny",
       "upstream_loc": 259,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:legacy-limiter",
@@ -1117,8 +1117,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/pluck.ny",
       "upstream_loc": 48,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:rhythmtrack",
@@ -1126,8 +1126,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/rhythmtrack.ny",
       "upstream_loc": 247,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:rissetdrum",
@@ -1135,8 +1135,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/rissetdrum.ny",
       "upstream_loc": 82,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:rms",
@@ -1144,8 +1144,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/rms.ny",
       "upstream_loc": 67,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:sample-data-export",
@@ -1189,8 +1189,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/vocoder.ny",
       "upstream_loc": 117,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "ui:theme_and_palette",
@@ -1204,7 +1204,7 @@
       "id": "ui:menu_bar_full",
       "category": "desktop_ui_and_app",
       "stage": 3,
-      "description": "Full categorized Audacity menus (File/Edit/Select/View/Transport/Tracks/Generate/Effect/Analyze/Tools)",
+      "description": "Full categorized Audacity menus (File/Edit/Select/View/Transport/Tracks/Generate/Effect/Analyze/Tools/Help)",
       "rust_target": "crates/audacity-app/src/lib.rs",
       "status": "needs_real_oracle"
     },
@@ -1214,21 +1214,21 @@
       "stage": 3,
       "description": "Vector-icon Transport, 2x2 Tools (Selection/Envelope/Draw/Multi), Edit & Zoom toolbars",
       "rust_target": "crates/audacity-app/src/lib.rs",
-      "status": "pending"
+      "status": "needs_real_oracle"
     },
     {
       "id": "ui:calibrated_db_meters",
       "category": "desktop_ui_and_app",
       "stage": 3,
-      "description": "Calibrated -54..0 dB Recording & Playback VU meters with peak hold",
+      "description": "Dual stacked calibrated -54..0 dB Recording & Playback VU meters",
       "rust_target": "crates/audacity-app/src/lib.rs",
-      "status": "pending"
+      "status": "needs_real_oracle"
     },
     {
       "id": "ui:timeline_and_ruler",
       "category": "desktop_ui_and_app",
       "stage": 3,
-      "description": "Aligned time/beats ruler, waveform, dB waveform, spectrogram & multi-view tracks",
+      "description": "Aligned Minutes/Beats ruler, vertical amplitude ruler, waveform, spectrogram & multi-view tracks",
       "rust_target": "crates/audacity-app/src/timeline.rs",
       "status": "needs_real_oracle"
     },
@@ -1236,17 +1236,17 @@
       "id": "ui:clip_and_envelope_editing",
       "category": "desktop_ui_and_app",
       "stage": 3,
-      "description": "Direct clip header drag/trim/split and interactive envelope point dragging",
-      "rust_target": null,
-      "status": "pending"
+      "description": "Direct clip header drag, selection edge resize, Envelope Tool (F2) & Draw Tool (F3)",
+      "rust_target": "crates/audacity-app/src/timeline.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "ui:bottom_tempo_snap_bar",
       "category": "desktop_ui_and_app",
       "stage": 3,
-      "description": "Bottom Selection timecode spinners + Tempo / Time Signature / Snap bar",
-      "rust_target": null,
-      "status": "pending"
+      "description": "Bottom Selection Start/End/Length spinners + Tempo / Time Signature / Snap unit bar",
+      "rust_target": "crates/audacity-app/src/lib.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "ui:plot_spectrum_analyzer",
@@ -1260,15 +1260,15 @@
       "id": "ui:preferences_dialog",
       "category": "desktop_ui_and_app",
       "stage": 3,
-      "description": "Audio devices, recording latency, quality & theme Preferences dialog",
-      "rust_target": null,
-      "status": "pending"
+      "description": "Preferences (Cmd+,), Unified Export Audio (Cmd+Shift+E), Mixer Board & Edit Labels",
+      "rust_target": "crates/audacity-app/src/panels.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "audio:live_recording",
       "category": "desktop_ui_and_app",
       "stage": 1,
-      "description": "Real-time cpal microphone/line-in recording, monitoring & overdubbing",
+      "description": "Real-time cpal microphone/line-in recording & live preview",
       "rust_target": "crates/audacity-io/src/recorder.rs",
       "status": "needs_real_oracle"
     },
@@ -1285,8 +1285,8 @@
       "category": "desktop_ui_and_app",
       "stage": 3,
       "description": "Standalone double-clickable Audacity-RS.app & .dmg installer",
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "tools/package_macos.sh",
+      "status": "needs_real_oracle"
     }
   ]
 }

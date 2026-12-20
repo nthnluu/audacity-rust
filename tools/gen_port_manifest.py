@@ -94,6 +94,14 @@ SHIM_EFFECTS = {
     "FindClippingBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "ContrastBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "PlotSpectrumBase.cpp": "crates/audacity-app/src/dialogs.rs",
+    "ClickRemovalBase.cpp": "crates/audacity-effects/src/stage3.rs",
+    "EqualizationBase.cpp": "crates/audacity-effects/src/stage3.rs",
+    "NoiseReductionBase.cpp": "crates/audacity-effects/src/stage3.rs",
+    "PaulstretchBase.cpp": "crates/audacity-effects/src/stage3.rs",
+    "ChangePitchBase.cpp": "crates/audacity-effects/src/stage3.rs",
+    "ChangeTempoBase.cpp": "crates/audacity-effects/src/stage3.rs",
+    "AutoDuckBase.cpp": "crates/audacity-effects/src/stage3.rs",
+    "StereoToMono.cpp": "crates/audacity-commands/src/session.rs",
 }
 
 SHIM_NY_EFFECTS = {
@@ -104,6 +112,18 @@ SHIM_NY_EFFECTS = {
     "noisegate.ny": "crates/audacity-effects/src/stage2.rs",
     "notch.ny": "crates/audacity-effects/src/stage2.rs",
     "StudioFadeOut.ny": "crates/audacity-effects/src/stage2.rs",
+    "delay.ny": "crates/audacity-effects/src/stage3.rs",
+    "adjustable-fade.ny": "crates/audacity-effects/src/stage3.rs",
+    "crossfadeclips.ny": "crates/audacity-effects/src/stage3.rs",
+    "clipfix.ny": "crates/audacity-effects/src/stage3.rs",
+    "vocoder.ny": "crates/audacity-effects/src/stage3.rs",
+    "pluck.ny": "crates/audacity-effects/src/stage3.rs",
+    "rhythmtrack.ny": "crates/audacity-effects/src/stage3.rs",
+    "rissetdrum.ny": "crates/audacity-effects/src/stage3.rs",
+    "beat.ny": "crates/audacity-effects/src/stage3.rs",
+    "label-sounds.ny": "crates/audacity-effects/src/stage3.rs",
+    "rms.ny": "crates/audacity-effects/src/stage3.rs",
+    "equalabel.ny": "crates/audacity-commands/src/session.rs",
 }
 
 
@@ -198,17 +218,17 @@ def build_inventory() -> dict[str, Any]:
     # 4. Desktop UI, Live Recording & Standalone Packaging milestones
     ui_items = [
         ("ui:theme_and_palette", "Light & Dark Audacity 3.7.9 theme system", "needs_real_oracle", "crates/audacity-app/src/lib.rs"),
-        ("ui:menu_bar_full", "Full categorized Audacity menus (File/Edit/Select/View/Transport/Tracks/Generate/Effect/Analyze/Tools)", "needs_real_oracle", "crates/audacity-app/src/lib.rs"),
-        ("ui:transport_and_toolbars", "Vector-icon Transport, 2x2 Tools (Selection/Envelope/Draw/Multi), Edit & Zoom toolbars", "pending", "crates/audacity-app/src/lib.rs"),
-        ("ui:calibrated_db_meters", "Calibrated -54..0 dB Recording & Playback VU meters with peak hold", "pending", "crates/audacity-app/src/lib.rs"),
-        ("ui:timeline_and_ruler", "Aligned time/beats ruler, waveform, dB waveform, spectrogram & multi-view tracks", "needs_real_oracle", "crates/audacity-app/src/timeline.rs"),
-        ("ui:clip_and_envelope_editing", "Direct clip header drag/trim/split and interactive envelope point dragging", "pending", None),
-        ("ui:bottom_tempo_snap_bar", "Bottom Selection timecode spinners + Tempo / Time Signature / Snap bar", "pending", None),
+        ("ui:menu_bar_full", "Full categorized Audacity menus (File/Edit/Select/View/Transport/Tracks/Generate/Effect/Analyze/Tools/Help)", "needs_real_oracle", "crates/audacity-app/src/lib.rs"),
+        ("ui:transport_and_toolbars", "Vector-icon Transport, 2x2 Tools (Selection/Envelope/Draw/Multi), Edit & Zoom toolbars", "needs_real_oracle", "crates/audacity-app/src/lib.rs"),
+        ("ui:calibrated_db_meters", "Dual stacked calibrated -54..0 dB Recording & Playback VU meters", "needs_real_oracle", "crates/audacity-app/src/lib.rs"),
+        ("ui:timeline_and_ruler", "Aligned Minutes/Beats ruler, vertical amplitude ruler, waveform, spectrogram & multi-view tracks", "needs_real_oracle", "crates/audacity-app/src/timeline.rs"),
+        ("ui:clip_and_envelope_editing", "Direct clip header drag, selection edge resize, Envelope Tool (F2) & Draw Tool (F3)", "needs_real_oracle", "crates/audacity-app/src/timeline.rs"),
+        ("ui:bottom_tempo_snap_bar", "Bottom Selection Start/End/Length spinners + Tempo / Time Signature / Snap unit bar", "needs_real_oracle", "crates/audacity-app/src/lib.rs"),
         ("ui:plot_spectrum_analyzer", "Interactive Plot Spectrum FFT frequency-response window", "needs_real_oracle", "crates/audacity-app/src/dialogs.rs"),
-        ("ui:preferences_dialog", "Audio devices, recording latency, quality & theme Preferences dialog", "pending", None),
-        ("audio:live_recording", "Real-time cpal microphone/line-in recording, monitoring & overdubbing", "needs_real_oracle", "crates/audacity-io/src/recorder.rs"),
+        ("ui:preferences_dialog", "Preferences (Cmd+,), Unified Export Audio (Cmd+Shift+E), Mixer Board & Edit Labels", "needs_real_oracle", "crates/audacity-app/src/panels.rs"),
+        ("audio:live_recording", "Real-time cpal microphone/line-in recording & live preview", "needs_real_oracle", "crates/audacity-io/src/recorder.rs"),
         ("e2e:aup3_real_audacity_roundtrip", "Lossless .aup3 open/save verified inside real Audacity 3.7.9 binary", "verified", "evals/real_audacity_suite.py"),
-        ("pkg:standalone_macos_app", "Standalone double-clickable Audacity-RS.app & .dmg installer", "pending", None),
+        ("pkg:standalone_macos_app", "Standalone double-clickable Audacity-RS.app & .dmg installer", "needs_real_oracle", "tools/package_macos.sh"),
     ]
     for uid, desc, st, target in ui_items:
         items.append({
