@@ -13,5 +13,6 @@ __pycache__/
 *.swp
 *.swo
 
-# Ephemeral run scratch
+# Ephemeral run scratch & generated visual captures
 /telemetry/tmp/
+/telemetry/visual_journeys/

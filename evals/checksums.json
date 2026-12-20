@@ -1,6 +1,6 @@
 {
   "evals/gate.py": "fefc71f7d0793c5c88c1849d1d114318d11630e1d50b997ff949e9d22c714ccf",
-  "evals/real_audacity_suite.py": "73753627fe95f9b0e5fb146de0fd119b449e17089929a02c7ebd44904ceea567",
+  "evals/real_audacity_suite.py": "65e00330842581e9875125434a846dad8b7feea68125b35b856cfcb7ae060b06",
   "evals/suites/audacity_commands.py": "c089f35fad28e8fdc487e8ad320dd7027582b7d0d5012eb18689f915c80d2fa2",
   "evals/suites/audacity_effects.py": "888483b53f2ff73e55352d611c17c0888fe972cfebdabcc9ffff4820bfed88f8",
   "evals/suites/audacity_fft.py": "dea4a9f596faf85a1cd30b4317fc787ca958f34ca268e0a9e52571c484b9bd2c",

@@ -21,6 +21,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -518,6 +519,66 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                         'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.3\nSelectTime: Start=0.05 End=0.25\nSilenceAudio:\nSelectAll:\nTruncateSilence: Threshold=-30 Minimum=0.1 Truncate=0.02\n',
                         100.0,
                     ),
+                    (
+                        "real_audacity_stereo_to_mono",
+                        [
+                            "NewStereoTrack:",
+                            "SelectTime: Start=0 End=0.15",
+                            "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                            "SelectAll:",
+                            "StereoToMono:",
+                        ],
+                        'NewStereoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.15\nSelectAll:\nStereoToMono:\n',
+                        180.0,
+                    ),
+                    (
+                        "real_audacity_adjustable_fade",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.15",
+                            "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                            "SelectAll:",
+                            'AdjustableFade: type="Fade Up" curve=0 units="% of Original" gain0=0 gain1=100 preset="None"',
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.15\nSelectAll:\nAdjustableFade: StartGain=0 EndGain=1 Curve=0\n',
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_delay_regular",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.2",
+                            "Tone: Frequency=440 Amplitude=0.4 Waveform=Sawtooth",
+                            "SelectAll:",
+                            'Delay: delay-type="Regular" dgain=-6 delay=0.05 pitch-type="Pitch/Tempo" shift=0 number=3 constrain="Yes"',
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.4 Waveform="Sawtooth" Duration=0.2\nSelectAll:\nDelay: DecayDb=-6 DelaySec=0.05 Echoes=3\n',
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_legacy_limiter_hard_clip",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.15",
+                            "Tone: Frequency=440 Amplitude=0.8 Waveform=Sine",
+                            "SelectAll:",
+                            'LegacyLimiter: type="HardClip" gain-L=0 gain-R=0 thresh=-6 hold=10 makeup="No"',
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.8 Waveform="Sine" Duration=0.15\nSelectAll:\nLegacyLimiter: ThresholdDb=-6\n',
+                        180.0,
+                    ),
+                    (
+                        "real_audacity_change_speed",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.2",
+                            "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                            "SelectAll:",
+                            "ChangeSpeedAndPitch: Percentage=50",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.2\nSelectAll:\nChangeSpeed: Percentage=50\n',
+                        65.0,
+                    ),
                 ]
                 for case_name, real_cmds, rust_macro, min_snr in extra_fx_cases:
                     clear_project()
@@ -619,7 +680,12 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
             rust_aup3 = tmp / "s1_rust.aup3"
             roundtrip_aup3 = tmp / "s1_roundtrip.aup3"
             with RealAudacitySession(timeout_sec=25.0) as sess2:
+                # Warm up command loop before OpenProject2 so macOS window startup never swallows it
+                sess2.send("GetInfo: Type=Tracks Format=JSON")
                 r_open = sess2.send(f'OpenProject2: Filename="{rust_aup3}"')
+                if not r_open:
+                    time.sleep(0.6)
+                    r_open = sess2.send(f'OpenProject2: Filename="{rust_aup3}"')
                 r_info = sess2.send("GetInfo: Type=Tracks Format=JSON")
                 r_save = sess2.send(f'SaveProject2: Filename="{roundtrip_aup3}"')
                 ok_open = (

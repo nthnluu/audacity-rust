@@ -1,0 +1,63 @@
+{
+  "menu_items_total": 105,
+  "menu_items_present": 70,
+  "menu_items_missing": 35,
+  "nyquist_effects_total": 27,
+  "nyquist_effects_present": 27,
+  "nyquist_effects_missing": 0,
+  "missing_status_strings": [],
+  "missing_menus_by_file": {
+    "FileMenus.cpp": [
+      "Export Labels...",
+      "Raw Data..."
+    ],
+    "EditMenus.cpp": [
+      "Detach at Silences (Ctrl+Alt+J)"
+    ],
+    "SelectMenus.cpp": [
+      "In All Tracks",
+      "In All Sync-Locked Tracks",
+      "Track Start to End",
+      "Cursor to Stored Cursor Position",
+      "Store Cursor Position"
+    ],
+    "ViewMenus.cpp": [
+      "Fit to Height",
+      "Extra Menus"
+    ],
+    "TransportMenus.cpp": [
+      "Play Once/Stop",
+      "Punch and Roll Record",
+      "Clear Loop",
+      "Set Loop to Selection",
+      "Rescan Audio Devices",
+      "Set sound activation level...",
+      "Enable sound activated recording",
+      "Hear other tracks during recording",
+      "Enable audible input monitoring"
+    ],
+    "TrackMenus.cpp": [
+      "Resample...",
+      "Mute Tracks",
+      "Unmute Tracks",
+      "Move Selection with Tracks",
+      "By Start Time",
+      "By Name",
+      "Keep tracks synchronized (Sync-Lock)"
+    ],
+    "LabelMenus.cpp": [
+      "Label Editor",
+      "Add Label at Playback Position",
+      "Paste Text to New Label",
+      "Typing Creates New Labels",
+      "Detach at Silences (Alt+Shift+J)"
+    ],
+    "HelpMenus.cpp": [
+      "Quick Help",
+      "Manual",
+      "Audacity Support",
+      "Show Log..."
+    ]
+  },
+  "missing_nyquist_effects": []
+}
