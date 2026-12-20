@@ -1,7 +1,9 @@
 //! Core built-in Audacity effects: Amplify, Normalize, Loudness Normalization,
 //! Fade In/Out, Invert, Reverse, Repeat, Echo, Biquad High/Low-Pass, Truncate Silence.
 
-use audacity_math::{db_to_linear, process_cascade, Biquad, EbuR128, FilterSubtype};
+use std::f64::consts::PI;
+
+use audacity_math::{db_to_linear, EbuR128};
 
 /// Scales samples by `10^(db / 20)`.
 pub fn amplify(samples: &mut [f32], db: f64) {
@@ -51,10 +53,19 @@ pub fn loudness_normalize(channels: &mut [Vec<f32>], sample_rate: f64, target_lu
     if loudness <= 0.0 {
         return;
     }
-    let current_lufs = EbuR128::integrative_loudness_to_lufs(loudness);
-    let gain_db = target_lufs - current_lufs;
+    // LoudnessBase.cpp:72-77: EBUR128::IntegrativeLoudness() already includes the -0.691 dB offset,
+    // so target linear power ratio is 10^(LUFSLevel / 10).
+    let ratio = 10.0_f64.powf(target_lufs.clamp(-72.5, 0.0) / 10.0);
+    let mut mult = ratio / loudness;
+    // Audacity default (LoudnessBase.cpp:169): mono tracks are normalized as dual-mono (-3.01 dB)
+    if n_ch == 1 {
+        mult /= 2.0;
+    }
+    let scale = mult.sqrt() as f32;
     for ch in channels.iter_mut() {
-        amplify(ch, gain_db);
+        for s in ch.iter_mut() {
+            *s *= scale;
+        }
     }
 }
 
@@ -106,7 +117,8 @@ pub fn echo(samples: &[f32], sample_rate: f64, delay_sec: f64, decay: f32) -> Ve
     out
 }
 
-/// Applies a Butterworth high-pass or low-pass filter using our verified `audacity-math` `Biquad`.
+/// Applies Audacity's High-Pass or Low-Pass Filter matching `plug-ins/highpass.ny`,
+/// `plug-ins/lowpass.ny`, and `nyquist/dspprims.lsp` (`alpha = sin(w) * sinh(0.5 / q)`, `q = 0.7071`).
 pub fn butterworth_filter(
     samples: &[f32],
     sample_rate: f64,
@@ -114,14 +126,45 @@ pub fn butterworth_filter(
     order: usize,
     highpass: bool,
 ) -> Vec<f32> {
-    let subtype = if highpass {
-        FilterSubtype::HighPass
-    } else {
-        FilterSubtype::LowPass
+    let w = 2.0 * PI * cutoff_hz.clamp(0.1, sample_rate * 0.499) / sample_rate;
+    let cw = w.cos();
+    let sw = w.sin();
+    // Audacity Nyquist highpass2/lowpass2/highpass4/lowpass4/highpass6/highpass8 Q tables
+    // (intentionally uses Nyquist's literal 4-digit 0.7071 constant for bit-exact parity)
+    #[allow(clippy::approx_constant)]
+    let qs: &[f64] = match order {
+        1 | 2 => &[0.7071],
+        3 | 4 => &[0.5412, 1.3066],
+        5 | 6 => &[0.5176, 0.7071, 1.9319],
+        _ => &[0.5098, 0.6013, 0.8999, 2.5628],
     };
-    let mut sections =
-        Biquad::calc_butterworth_filter(order.clamp(1, 10), sample_rate * 0.5, cutoff_hz, subtype);
-    process_cascade(&mut sections, samples)
+
+    let mut buf = samples.to_vec();
+    for &q in qs {
+        let alpha = sw * (0.5 / q).sinh();
+        let a0 = 1.0 + alpha;
+        let a1 = (-2.0 * cw) / a0;
+        let a2 = (1.0 - alpha) / a0;
+        let (b0, b1, b2) = if highpass {
+            let b1r = -1.0 - cw;
+            let b0r = -0.5 * b1r;
+            (b0r / a0, b1r / a0, b0r / a0)
+        } else {
+            let b1r = 1.0 - cw;
+            let b0r = 0.5 * b1r;
+            (b0r / a0, b1r / a0, b0r / a0)
+        };
+        let (mut z1, mut z2) = (0.0_f64, 0.0_f64);
+        for s in &mut buf {
+            let x = f64::from(*s);
+            let w0 = x - a1 * z1 - a2 * z2;
+            let y = b0 * w0 + b1 * z1 + b2 * z2;
+            z2 = z1;
+            z1 = w0;
+            *s = y as f32;
+        }
+    }
+    buf
 }
 
 /// Truncates contiguous silent runs below `threshold_db` exceeding `min_duration_sec`.
@@ -146,7 +189,11 @@ pub fn truncate_silence(
             }
             let run = i - start;
             if run > min_frames {
-                out.extend_from_slice(&samples[start..start + keep_frames.min(run)]);
+                let keep = keep_frames.min(run);
+                let keep_left = keep / 2;
+                let keep_right = keep - keep_left;
+                out.extend_from_slice(&samples[start..start + keep_left]);
+                out.extend_from_slice(&samples[i - keep_right..i]);
             } else {
                 out.extend_from_slice(&samples[start..i]);
             }

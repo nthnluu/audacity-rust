@@ -323,7 +323,7 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                         "reason": f"expected >=2 blocks, got real={len(real_blocks)}, rust={len(rust_blocks)}",
                     })
 
-            # Scenario 4: Stage 2 Built-In Effects (BassAndTreble, Phaser, Wahwah, Reverb, Echo) vs Real Audacity 3.7.9!
+            # Scenario 4: Built-In & Bundled Stock Effects verified directly against Real Audacity 3.7.9!
             if suite_filter in ("all", "audacity-effects"):
                 effect_cases = [
                     (
@@ -350,6 +350,42 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                         "Reverb: RoomSize=75 Delay=10 Reverberance=50 HfDamping=50 ToneLow=100 ToneHigh=100 WetGain=-1 DryGain=-1 StereoWidth=100 WetOnly=0",
                         90.0,
                     ),
+                    (
+                        "real_audacity_echo",
+                        "Echo: Delay=0.05 Decay=0.4",
+                        "Echo: Delay=0.05 Decay=0.4",
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_notch_filter",
+                        "NotchFilter: FREQUENCY=440 Q=4",
+                        "NotchFilter: FREQUENCY=440 Q=4",
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_highpass_12db",
+                        "High-passFilter: FREQUENCY=500 ROLLOFF=dB12",
+                        "HighPassFilter: FREQUENCY=500 Order=2",
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_lowpass_12db",
+                        "Low-passFilter: FREQUENCY=1000 ROLLOFF=dB12",
+                        "LowPassFilter: FREQUENCY=1000 Order=2",
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_tremolo",
+                        "Tremolo: WAVE=Sine PHASE=0 WET=40 LFO=4",
+                        "Tremolo: LFO=4 WET=40 PHASE=0",
+                        100.0,
+                    ),
+                    (
+                        "real_audacity_distortion_hard_clip",
+                        'Distortion: Type="Hard Clipping" "DC Block"=False "Threshold dB"=-6 "Noise Floor"=-70 "Parameter 1"=0 "Parameter 2"=0 Repeats=1',
+                        'Distortion: Type="Hard Clipping" ThresholdDb=-6 Param1=0 Param2=0',
+                        100.0,
+                    ),
                 ]
                 for case_name, real_fx, rust_fx, min_snr in effect_cases:
                     clear_project()
@@ -373,6 +409,100 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                         "SelectAll:\n"
                         f"{rust_fx}\n"
                     )
+                    run_rust_macro(rust_bin, rust_macro, save_aup3=rust_aup3)
+                    real_s = read_aup3_channels(real_aup3)[0]
+                    rust_s = read_aup3_channels(rust_aup3)[0]
+                    cmp_fx = compare_f32_arrays(real_s, rust_s)
+                    cmp_fx["case"] = case_name
+                    cmp_fx["passed"] = cmp_fx["passed"] and cmp_fx.get("snr_db", 0.0) >= min_snr
+                    results.append(cmp_fx)
+
+                # Additional multi-step effect & generator checks vs Real Audacity 3.7.9
+                extra_fx_cases = [
+                    (
+                        "real_audacity_chirp_linear",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.2",
+                            "Chirp: StartFreq=220 EndFreq=880 StartAmp=0.5 EndAmp=0.25 Waveform=Sine Interpolation=Linear",
+                        ],
+                        "NewMonoTrack:\nChirp: StartFreq=220 EndFreq=880 StartAmp=0.5 EndAmp=0.25 Duration=0.2\n",
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_repeat",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.1",
+                            "Tone: Frequency=440 Amplitude=0.4 Waveform=Sine",
+                            "SelectAll:",
+                            "Repeat: Count=2",
+                            "SelectAll:",
+                            "Join:",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.4 Waveform="Sine" Duration=0.1\nSelectAll:\nRepeat: Count=2\n',
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_studio_fade_out",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.15",
+                            "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                            "SelectAll:",
+                            "StudioFadeOut:",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.15\nSelectAll:\nStudioFadeOut:\n',
+                        100.0,
+                    ),
+                    (
+                        "real_audacity_loudness_norm",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.5",
+                            "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                            "SelectAll:",
+                            "LoudnessNormalization: StereoIndependent=False LUFSLevel=-23 RMSLevel=-20 DualMono=True NormalizeTo=0",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.5\nSelectAll:\nLoudnessNormalization: LUFSLevel=-23\n',
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_repair",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.1",
+                            "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                            "SelectTime: Start=0.05 End=0.051",
+                            "Silence:",
+                            "Repair:",
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.1\nSelectTime: Start=0.05 End=0.051\nSilenceAudio:\nRepair:\n',
+                        90.0,
+                    ),
+                    (
+                        "real_audacity_truncate_silence",
+                        [
+                            "NewMonoTrack:",
+                            "SelectTime: Start=0 End=0.3",
+                            "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                            "SelectTime: Start=0.05 End=0.25",
+                            "Silence:",
+                            "SelectAll:",
+                            'TruncateSilence: Threshold=-30 Action="Truncate Detected Silence" Minimum=0.1 Truncate=0.02 Independent=False TruncateStart=True TruncateMiddle=True TruncateEnd=True',
+                        ],
+                        'NewMonoTrack:\nTone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.3\nSelectTime: Start=0.05 End=0.25\nSilenceAudio:\nSelectAll:\nTruncateSilence: Threshold=-30 Minimum=0.1 Truncate=0.02\n',
+                        100.0,
+                    ),
+                ]
+                for case_name, real_cmds, rust_macro, min_snr in extra_fx_cases:
+                    clear_project()
+                    real_aup3 = tmp / f"{case_name}_real.aup3"
+                    rust_aup3 = tmp / f"{case_name}_rust.aup3"
+                    for c in real_cmds + [f'SaveProject2: Filename="{real_aup3}"']:
+                        r = sess.send(c)
+                        if "BatchCommand finished: OK" not in r:
+                            raise RuntimeError(f"Real Audacity failed on `{c}`: {r}")
                     run_rust_macro(rust_bin, rust_macro, save_aup3=rust_aup3)
                     real_s = read_aup3_channels(real_aup3)[0]
                     rust_s = read_aup3_channels(rust_aup3)[0]

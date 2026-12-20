@@ -1,6 +1,6 @@
 {
   "reference_tag": "Audacity-3.7.9",
-  "generated_at": "2026-12-20T18:49:31.137446+00:00",
+  "generated_at": "2026-12-20T19:04:35.406017+00:00",
   "excluded_scopes": [
     "Audacity Cloud / audio.com sync (lib-cloud-audiocom, lib-network-manager)",
     "Third-party external plugin binaries (Apple AudioUnits, Xfer VSTs, etc.)",
@@ -8,8 +8,8 @@
   ],
   "summary": {
     "total_items": 143,
-    "verified_items": 24,
-    "needs_real_oracle_items": 61,
+    "verified_items": 36,
+    "needs_real_oracle_items": 49,
     "pending_items": 58
   },
   "items": [
@@ -74,7 +74,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects",
       "upstream_loc": 16584,
       "rust_target": "crates/audacity-effects",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "lib:lib-channel",
@@ -695,7 +695,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/DistortionBase.cpp",
       "upstream_loc": 727,
       "rust_target": "crates/audacity-effects/src/stage2.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:DtmfBase",
@@ -713,7 +713,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/EchoBase.cpp",
       "upstream_loc": 111,
       "rust_target": "crates/audacity-effects/src/basic.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:EqualizationBase",
@@ -776,7 +776,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/LoudnessBase.cpp",
       "upstream_loc": 394,
       "rust_target": "crates/audacity-effects/src/basic.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:NoiseBase",
@@ -839,7 +839,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/Repair.cpp",
       "upstream_loc": 145,
       "rust_target": "crates/audacity-effects/src/stage2.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:RepeatBase",
@@ -848,7 +848,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/RepeatBase.cpp",
       "upstream_loc": 160,
       "rust_target": "crates/audacity-effects/src/basic.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:ReverbBase",
@@ -938,7 +938,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/TruncSilenceBase.cpp",
       "upstream_loc": 893,
       "rust_target": "crates/audacity-effects/src/basic.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:WahWahBase",
@@ -992,7 +992,7 @@
       "upstream_path": "reference/audacity/plug-ins/StudioFadeOut.ny",
       "upstream_loc": 43,
       "rust_target": "crates/audacity-effects/src/stage2.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:adjustable-fade",
@@ -1064,7 +1064,7 @@
       "upstream_path": "reference/audacity/plug-ins/highpass.ny",
       "upstream_loc": 40,
       "rust_target": "crates/audacity-effects/src/basic.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:label-sounds",
@@ -1091,7 +1091,7 @@
       "upstream_path": "reference/audacity/plug-ins/lowpass.ny",
       "upstream_loc": 40,
       "rust_target": "crates/audacity-effects/src/basic.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:noisegate",
@@ -1109,7 +1109,7 @@
       "upstream_path": "reference/audacity/plug-ins/notch.ny",
       "upstream_loc": 32,
       "rust_target": "crates/audacity-effects/src/stage2.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:pluck",
@@ -1181,7 +1181,7 @@
       "upstream_path": "reference/audacity/plug-ins/tremolo.ny",
       "upstream_loc": 57,
       "rust_target": "crates/audacity-effects/src/stage2.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:vocoder",

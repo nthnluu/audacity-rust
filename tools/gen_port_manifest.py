@@ -49,6 +49,7 @@ VERIFIED_LIBS = {
     "lib-wave-track": "crates/audacity-tracks",
     "lib-mixer": "crates/audacity-mixer",
     "lib-command-manager": "crates/audacity-commands",
+    "lib-builtin-effects": "crates/audacity-effects",
 }
 
 # Implemented in Rust but awaiting real Audacity 3.7.9 oracle verification
@@ -61,34 +62,33 @@ SHIM_LIBS = {
     "lib-audio-io": "crates/audacity-io",
     "lib-wave-track-paint": "crates/audacity-paint",
     "lib-dynamic-range-processor": "crates/audacity-effects",
-    "lib-builtin-effects": "crates/audacity-effects",
 }
 
 VERIFIED_EFFECTS = {
     "ReverbBase.cpp": "crates/audacity-effects/src/reverb.rs",
     "AmplifyBase.cpp": "crates/audacity-effects/src/basic.rs",
     "NormalizeBase.cpp": "crates/audacity-effects/src/basic.rs",
+    "LoudnessBase.cpp": "crates/audacity-effects/src/basic.rs",
     "Fade.cpp": "crates/audacity-effects/src/basic.rs",
     "FadeIn.cpp": "crates/audacity-effects/src/basic.rs",
     "Invert.cpp": "crates/audacity-effects/src/basic.rs",
     "Reverse.cpp": "crates/audacity-effects/src/basic.rs",
+    "RepeatBase.cpp": "crates/audacity-effects/src/basic.rs",
+    "EchoBase.cpp": "crates/audacity-effects/src/basic.rs",
+    "TruncSilenceBase.cpp": "crates/audacity-effects/src/basic.rs",
     "ToneGenBase.cpp": "crates/audacity-effects/src/generators.rs",
     "SilenceBase.cpp": "crates/audacity-effects/src/generators.rs",
     "BassTrebleBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "PhaserBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "WahWahBase.cpp": "crates/audacity-effects/src/stage2.rs",
+    "DistortionBase.cpp": "crates/audacity-effects/src/stage2.rs",
+    "Repair.cpp": "crates/audacity-effects/src/stage2.rs",
 }
 
 SHIM_EFFECTS = {
-    "LoudnessBase.cpp": "crates/audacity-effects/src/basic.rs",
-    "RepeatBase.cpp": "crates/audacity-effects/src/basic.rs",
-    "EchoBase.cpp": "crates/audacity-effects/src/basic.rs",
-    "TruncSilenceBase.cpp": "crates/audacity-effects/src/basic.rs",
     "NoiseBase.cpp": "crates/audacity-effects/src/generators.rs",
     "CompressorInstance.cpp": "crates/audacity-effects/src/dynamics.rs",
     "ScienFilterBase.cpp": "crates/audacity-effects/src/basic.rs",
-    "Repair.cpp": "crates/audacity-effects/src/stage2.rs",
-    "DistortionBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "ChangeSpeedBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "DtmfBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "FindClippingBase.cpp": "crates/audacity-effects/src/stage2.rs",
@@ -104,14 +104,17 @@ SHIM_EFFECTS = {
     "StereoToMono.cpp": "crates/audacity-commands/src/session.rs",
 }
 
-SHIM_NY_EFFECTS = {
+VERIFIED_NY_EFFECTS = {
     "highpass.ny": "crates/audacity-effects/src/basic.rs",
     "lowpass.ny": "crates/audacity-effects/src/basic.rs",
-    "legacy-limiter.ny": "crates/audacity-effects/src/dynamics.rs",
-    "tremolo.ny": "crates/audacity-effects/src/stage2.rs",
-    "noisegate.ny": "crates/audacity-effects/src/stage2.rs",
     "notch.ny": "crates/audacity-effects/src/stage2.rs",
+    "tremolo.ny": "crates/audacity-effects/src/stage2.rs",
     "StudioFadeOut.ny": "crates/audacity-effects/src/stage2.rs",
+}
+
+SHIM_NY_EFFECTS = {
+    "legacy-limiter.ny": "crates/audacity-effects/src/dynamics.rs",
+    "noisegate.ny": "crates/audacity-effects/src/stage2.rs",
     "delay.ny": "crates/audacity-effects/src/stage3.rs",
     "adjustable-fade.ny": "crates/audacity-effects/src/stage3.rs",
     "crossfadeclips.ny": "crates/audacity-effects/src/stage3.rs",
@@ -201,7 +204,9 @@ def build_inventory() -> dict[str, Any]:
         for f in sorted(ny_dir.glob("*.ny")):
             if f.name == "nyquist-plug-in-installer.ny":
                 continue
-            if f.name in SHIM_NY_EFFECTS:
+            if f.name in VERIFIED_NY_EFFECTS:
+                st, target = "verified", VERIFIED_NY_EFFECTS[f.name]
+            elif f.name in SHIM_NY_EFFECTS:
                 st, target = "needs_real_oracle", SHIM_NY_EFFECTS[f.name]
             else:
                 st, target = "pending", None

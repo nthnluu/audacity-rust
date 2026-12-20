@@ -61,3 +61,19 @@ A running log of subtle C++ Audacity 3.7.9 quirks, edge cases, and compiler-depe
   - `Wahwah`: **`0.00e+00` max error (bit-for-bit exact!)**
   - `Reverb (Reverb_libSoX)`: **`143.65 dB SNR` (`8.94e-08`)**
 - **Lesson:** Self-written C++ mirror shims only prove consistency with your own mental model. Running the actual upstream binary catches hidden assumptions in seconds.
+
+## 10. Audacity's Nyquist Biquads Use `sinh(0.5 / Q)`, Not `1 / (2Q)` (`highpass.ny`, `lowpass.ny`, `notch.ny`)
+- **Symptom:** Differential testing of our standard RBJ Audio EQ Cookbook Butterworth filters (`alpha = sin(w) / (2 * Q)`, `Q = 1/sqrt(2)`) against real Audacity 3.7.9 gave only `24.17 dB` SNR on `High-Pass Filter` (12 dB/oct), `24.76 dB` on `Low-Pass Filter` (12 dB/oct), and `69.07 dB` on `Notch Filter`.
+- **Root Cause:** Inspecting `reference/audacity/nyquist/dspprims.lsp` (lines 437–517) revealed that Audacity's Nyquist `lowpass2`, `highpass2`, and `notch2` compute `alpha = sin(w) * sinh(0.5 / q)` with 4-digit truncated `q = 0.7071` — an **8.5% wider bandwidth** than the standard textbook RBJ formula (`sinh(0.70711) = 0.76765` vs `0.70711`).
+- **Fix:** Ported Nyquist's exact `alpha = sin(w) * sinh(0.5 / q)` and Q-stage tables in `crates/audacity-effects/src/basic.rs` and `stage2.rs`. All three filters immediately jumped from `24–69 dB` to **`0.00e+00` bit-exact (`200.0 dB` SNR)**.
+
+## 11. `LoudnessBase.cpp` Dual-Mono `-3.01 dB` + Pre-Baked `-0.691` EBU R128 Offset
+- **Symptom:** `LoudnessNormalization` against real Audacity 3.7.9 initially scored `7.66 dB` SNR, then `21.64 dB` (exact peak ratio `0.92352786 = 10^(-0.691/20)`).
+- **Root Cause:** Two Audacity-specific rules in `libraries/lib-builtin-effects/LoudnessBase.cpp`: (1) with default `DualMono=True`, mono tracks divide the linear power multiplier by `2.0` (`-3.01 dB`) before taking `sqrt(mult)`; (2) `EBUR128::IntegrativeLoudness()` already folds in the ITU-R BS.1770-4 `-0.691 dB` offset, so `LoudnessBase::Process` computes `ratio = 10^(LUFSLevel / 10)` directly without adding `+0.691`.
+- **Fix:** Matched both lines verbatim in `crates/audacity-effects/src/basic.rs` → `LoudnessNormalization` jumped from `7.66 dB` to **`298.34 dB` SNR (`max_abs = 8.70e-15`)**.
+
+## 12. Tremolo `-90°` Sine Phase Shift, Truncate Silence Center-Cut, and Upstream `DtmfBase.cpp` Scripting Bug
+- **Symptom & Findings:**
+  1. `plug-ins/tremolo.ny:49-50` shifts Sine LFO by `-90°` (`PHASE - 90`) so `PHASE=0` starts at the modulation trough instead of midpoint. Matching that single offset took `Tremolo` from `11.83 dB` to **`136.97 dB` SNR (`1.04e-07`)**.
+  2. `TruncSilenceBase.cpp:462` deletes from the exact center of each silent run (`cutStart = (start + end - cutLen) / 2`), keeping half at each boundary. Matching center-cut took `TruncateSilence` from `57.5 dB` to **`0.00e+00` bit-exact (`200.0 dB`)**.
+  3. Differential testing exposed a genuine bug in upstream Audacity 3.7.9's headless `mod-script-pipe` path for `DtmfTones`: `DtmfSettings::Recalculate()` runs before `extra.SetDuration()` updates for the selection, causing even a single-digit `Sequence="5"` over `0.2s` to emit `1101` samples (`0.025s`) of tone followed by `7719` samples of silence. Our Rust port implements `DtmfBase.cpp`'s documented slot & 4ms linear fade-in/out math cleanly without reproducing the stale-duration scripting bug.

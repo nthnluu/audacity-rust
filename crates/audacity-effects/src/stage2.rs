@@ -355,7 +355,7 @@ pub fn repair_selection(full_buffer: &mut [f32], bad_start: usize, bad_len: usiz
         .copy_from_slice(&window[ctx_before..ctx_before + bad_len]);
 }
 
-/// Stock Audacity Tremolo effect (`plug-ins/tremolo.ny`).
+/// Stock Audacity Tremolo effect (`plug-ins/tremolo.ny` — Sine shifted -90° so 0° starts at trough).
 pub fn tremolo(
     samples: &[f32],
     sample_rate: f64,
@@ -363,15 +363,14 @@ pub fn tremolo(
     wetness_pct: f64,
     phase_deg: f64,
 ) -> Vec<f32> {
-    let wet = (wetness_pct / 100.0).clamp(0.0, 1.0);
-    let phase0 = phase_deg * PI / 180.0;
+    let level = (wetness_pct / 200.0).clamp(0.0, 0.5);
+    let phase0 = (phase_deg - 90.0) * PI / 180.0;
     samples
         .iter()
         .enumerate()
         .map(|(i, &s)| {
             let t = (i as f64) / sample_rate;
-            let lfo = 0.5 * (1.0 + (2.0 * PI * freq_hz * t + phase0).sin());
-            let gain = 1.0 - wet + wet * lfo;
+            let gain = (1.0 - level) + level * (2.0 * PI * freq_hz * t + phase0).sin();
             (f64::from(s) * gain) as f32
         })
         .collect()
@@ -412,27 +411,26 @@ pub fn noise_gate(
     out
 }
 
-/// Stock Audacity Notch Filter (`plug-ins/notch.ny`, second-order RBJ notch biquad).
+/// Stock Audacity Notch Filter (`plug-ins/notch.ny` + `nyquist/dspprims.lsp`: `alpha = sin(w) * sinh(0.5 / q)`).
 pub fn notch_filter(samples: &[f32], sample_rate: f64, freq_hz: f64, q: f64) -> Vec<f32> {
-    let w0 = 2.0 * PI * freq_hz.clamp(1.0, sample_rate * 0.49) / sample_rate;
+    let w0 = 2.0 * PI * freq_hz.clamp(0.1, sample_rate * 0.499) / sample_rate;
     let cw = w0.cos();
-    let alpha = w0.sin() / (2.0 * q.max(0.1));
-    let b0 = 1.0;
-    let b1 = -2.0 * cw;
-    let b2 = 1.0;
+    let alpha = w0.sin() * (0.5 / q.max(0.1)).sinh();
     let a0 = 1.0 + alpha;
-    let a1 = -2.0 * cw;
-    let a2 = 1.0 - alpha;
+    let b0 = 1.0 / a0;
+    let b1 = (-2.0 * cw) / a0;
+    let b2 = 1.0 / a0;
+    let a1 = (-2.0 * cw) / a0;
+    let a2 = (1.0 - alpha) / a0;
 
-    let (mut x1, mut x2, mut y1, mut y2) = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
+    let (mut z1, mut z2) = (0.0_f64, 0.0_f64);
     let mut out = Vec::with_capacity(samples.len());
     for &s in samples {
         let x = f64::from(s);
-        let y = (b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
-        x2 = x1;
-        x1 = x;
-        y2 = y1;
-        y1 = y;
+        let w = x - a1 * z1 - a2 * z2;
+        let y = b0 * w + b1 * z1 + b2 * z2;
+        z2 = z1;
+        z1 = w;
         out.push(y as f32);
     }
     out
@@ -451,7 +449,7 @@ pub fn studio_fade_out(samples: &mut [f32]) {
     }
 }
 
-/// Generates ITU-T DTMF keypad tone sequence (`DtmfBase.cpp`).
+/// Generates ITU-T DTMF keypad tone sequence matching `libraries/lib-builtin-effects/DtmfBase.cpp` verbatim.
 pub fn generate_dtmf(
     sequence: &str,
     sample_rate: f64,
@@ -459,55 +457,93 @@ pub fn generate_dtmf(
     duty_cycle: f64,
     amplitude: f64,
 ) -> Vec<f32> {
+    const K_FADE_IN_OUT: f64 = 250.0;
     let chars: Vec<char> = sequence
         .chars()
-        .filter_map(|c| {
-            let u = c.to_ascii_uppercase();
-            if matches!(
-                u,
-                '0'..='9' | 'A'..='D' | '*' | '#'
-            ) {
-                Some(u)
-            } else {
-                None
-            }
-        })
+        .filter(|c| matches!(c, '0'..='9' | 'A'..='D' | 'a'..='z' | '*' | '#'))
         .collect();
-    let total_samples = (duration_sec.max(0.0) * sample_rate).round() as usize;
+    let total_samples = (duration_sec.max(0.0) * sample_rate + 0.5).floor() as usize;
     if chars.is_empty() || total_samples == 0 {
         return vec![0.0_f32; total_samples];
     }
-    let duty = duty_cycle.clamp(0.05, 1.0);
-    let slot_len = (total_samples / chars.len()).max(1);
-    let tone_len = ((slot_len as f64) * duty).round() as usize;
-    let mut out = vec![0.0_f32; total_samples];
 
-    for (idx, &ch) in chars.iter().enumerate() {
-        let (f_low, f_high) = match ch {
-            '1' => (697.0, 1209.0),
-            '2' => (697.0, 1336.0),
-            '3' => (697.0, 1477.0),
-            'A' => (697.0, 1633.0),
-            '4' => (770.0, 1209.0),
-            '5' => (770.0, 1336.0),
-            '6' => (770.0, 1477.0),
-            'B' => (770.0, 1633.0),
-            '7' => (852.0, 1209.0),
-            '8' => (852.0, 1336.0),
-            '9' => (852.0, 1477.0),
-            'C' => (852.0, 1633.0),
-            '*' => (941.0, 1209.0),
-            '0' => (941.0, 1336.0),
-            '#' => (941.0, 1477.0),
-            'D' => (941.0, 1633.0),
-            _ => (0.0, 0.0),
-        };
-        let start = idx * slot_len;
-        let end = (start + tone_len).min(total_samples);
-        for (k, slot) in out[start..end].iter_mut().enumerate() {
-            let t = (k as f64) / sample_rate;
-            let v = 0.5 * ((2.0 * PI * f_low * t).sin() + (2.0 * PI * f_high * t).sin());
-            *slot = (amplitude * v) as f32;
+    let n_tones = chars.len();
+    let duty = duty_cycle.clamp(0.0, 1.0);
+    let (tone_sec, sil_sec) = if n_tones == 1 {
+        (duration_sec, 0.0)
+    } else {
+        let slot = duration_sec / ((n_tones as f64) + duty - 1.0);
+        (slot * duty, slot * (1.0 - duty))
+    };
+
+    let mut num_samples_tone = (tone_sec * sample_rate).floor() as usize;
+    let mut num_samples_silence = (sil_sec * sample_rate).floor() as usize;
+    let mut diff = total_samples
+        .saturating_sub(n_tones * num_samples_tone)
+        .saturating_sub((n_tones - 1) * num_samples_silence);
+    while n_tones > 1 && diff > 2 * n_tones - 1 {
+        num_samples_tone += diff / n_tones;
+        num_samples_silence += diff / (n_tones - 1);
+        diff = total_samples
+            .saturating_sub(n_tones * num_samples_tone)
+            .saturating_sub((n_tones - 1) * num_samples_silence);
+    }
+
+    let mut out = vec![0.0_f32; total_samples];
+    let mut pos = 0_usize;
+    let mut is_tone = false;
+    let mut seq_idx = 0_usize;
+    let mut diff_rem = diff as isize;
+
+    while pos < total_samples {
+        is_tone = !is_tone;
+        let extra = if diff_rem > 0 { 1 } else { 0 };
+        diff_rem -= 1;
+
+        if is_tone {
+            let block_len = (num_samples_tone + extra).min(total_samples - pos);
+            let ch = chars[seq_idx.min(n_tones - 1)];
+            seq_idx += 1;
+            let f1: f64 = match ch {
+                '1' | '2' | '3' | 'A' | 'a'..='f' => 697.0,
+                '4' | '5' | '6' | 'B' | 'g'..='o' => 770.0,
+                '7' | '8' | '9' | 'C' | 'p'..='z' => 852.0,
+                '*' | '0' | '#' | 'D' => 941.0,
+                _ => 0.0,
+            };
+            let f2: f64 = match ch {
+                '1' | '4' | '7' | '*' | 'g'..='i' | 'p'..='s' => 1209.0,
+                '2' | '5' | '8' | '0' | 'a'..='c' | 'j'..='l' | 't'..='v' => 1336.0,
+                '3' | '6' | '9' | '#' | 'd'..='f' | 'm'..='o' | 'w'..='z' => 1477.0,
+                'A' | 'B' | 'C' | 'D' => 1633.0,
+                _ => 0.0,
+            };
+            let a = (2.0 * PI / sample_rate) * f1;
+            let b = (2.0 * PI / sample_rate) * f2;
+            let slice = &mut out[pos..pos + block_len];
+            for (i, slot) in slice.iter_mut().enumerate() {
+                *slot =
+                    (amplitude * 0.5 * ((a * (i as f64)).sin() + (b * (i as f64)).sin())) as f32;
+            }
+            // Linear 4ms (1/250 s) fade-in & fade-out matching DtmfBase::MakeDtmfTone
+            let fade_a = (block_len as f64).min(sample_rate / K_FADE_IN_OUT);
+            let fade_n = fade_a.ceil() as usize;
+            for (i, slot) in slice.iter_mut().enumerate().take(fade_n.min(block_len)) {
+                if (i as f64) < fade_a {
+                    *slot = (f64::from(*slot) * ((i as f64) / fade_a)) as f32;
+                }
+            }
+            let offset = block_len.saturating_sub(fade_a as usize);
+            for i in 0..fade_n {
+                if (i as f64) < fade_a && offset + i < block_len {
+                    slice[offset + i] =
+                        (f64::from(slice[offset + i]) * (1.0 - (i as f64) / fade_a)) as f32;
+                }
+            }
+            pos += block_len;
+        } else {
+            let block_len = (num_samples_silence + extra).min(total_samples - pos);
+            pos += block_len;
         }
     }
     out

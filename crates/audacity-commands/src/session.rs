@@ -11,8 +11,8 @@ use audacity_effects::{
     generate_silence, generate_tone, graphic_eq, invert, limiter, loudness_normalize, noise_gate,
     noise_reduction, normalize, notch_filter, paulstretch, phaser, repair_selection, repeat,
     reverse, studio_fade_out, tremolo, truncate_silence, vocoder, wahwah, AutoDuckParams,
-    BassTrebleParams, CompressorParams, DelayParams, DistortionParams, NoiseKind, NoiseProfile,
-    NoiseReductionParams, PhaserParams, ReverbParams, WahwahParams, Waveform,
+    BassTrebleParams, CompressorParams, DelayParams, DistortionParams, DistortionType, NoiseKind,
+    NoiseProfile, NoiseReductionParams, PhaserParams, ReverbParams, WahwahParams, Waveform,
 };
 use audacity_formats::Tags;
 use audacity_geometry::SelectedRegion;
@@ -1804,8 +1804,82 @@ impl ProjectSession {
                     out_gain_db: parsed.get_f64("Gain", -6.0),
                 },
             },
-            "ChangeSpeed" => Command::ChangeSpeed {
+            "ChangeSpeed" | "ChangeSpeedAndPitch" => Command::ChangeSpeed {
                 percent: parsed.get_f64("Percentage", 0.0),
+            },
+            "Distortion" => {
+                let dtype = match parsed.get_str("Type", "Hard Clipping") {
+                    "Soft Clipping" => DistortionType::SoftClipping,
+                    "Soft Overdrive" => DistortionType::SoftOverdrive,
+                    "Cubic Curve (odd harmonics)" => DistortionType::Cubic,
+                    "Even Harmonics" => DistortionType::EvenHarmonics,
+                    _ => DistortionType::HardClipping,
+                };
+                Command::Distortion {
+                    params: DistortionParams {
+                        kind: dtype,
+                        threshold_db: parsed.get_f64("ThresholdDb", -6.0),
+                        drive: parsed.get_f64("Param1", 50.0),
+                        makeup_db: parsed.get_f64("Param2", 0.0),
+                    },
+                }
+            }
+            "DtmfTones" => Command::DtmfTones {
+                sequence: parsed.get_str("Sequence", "audacity").to_owned(),
+                duration: parsed.get_f64("Duration", 0.2),
+                duty_cycle: parsed.get_f64("DutyCycle", 55.0) / 100.0,
+                amplitude: parsed.get_f64("Amplitude", 0.8),
+            },
+            "ClickRemoval" => Command::ClickRemoval {
+                threshold: parsed.get_i32("Threshold", 200),
+                max_click_width: parsed.get_i32("Width", 20),
+            },
+            "TruncateSilence" => Command::TruncateSilence {
+                threshold_db: parsed.get_f64("Threshold", -20.0),
+                min_duration_sec: parsed.get_f64("Minimum", 0.5),
+                truncate_to_sec: parsed.get_f64("Truncate", 0.5),
+            },
+            "HighPassFilter" | "High-passFilter" => Command::HighPass {
+                cutoff_hz: parsed.get_f64("FREQUENCY", 1000.0),
+                order: parsed.get_i32("Order", 2).max(1) as usize,
+            },
+            "LowPassFilter" | "Low-passFilter" => Command::LowPass {
+                cutoff_hz: parsed.get_f64("FREQUENCY", 1000.0),
+                order: parsed.get_i32("Order", 2).max(1) as usize,
+            },
+            "NotchFilter" => Command::NotchFilter {
+                freq_hz: parsed.get_f64("FREQUENCY", 60.0),
+                q: parsed.get_f64("Q", 1.0),
+            },
+            "Tremolo" => Command::Tremolo {
+                freq_hz: parsed.get_f64("LFO", 4.0),
+                wetness_pct: parsed.get_f64("WET", 40.0),
+                phase_deg: parsed.get_f64("PHASE", 0.0),
+            },
+            "NoiseGate" => Command::NoiseGate {
+                threshold_db: parsed.get_f64("THRESHOLD", -40.0),
+                level_reduction_db: parsed.get_f64("LEVEL-REDUCTION", -24.0),
+                attack_ms: parsed.get_f64("ATTACK", 10.0),
+                hold_ms: parsed.get_f64("HOLD", 50.0),
+                release_ms: parsed.get_f64("DECAY", 100.0),
+            },
+            "AutoDuck" => Command::AutoDuck {
+                params: AutoDuckParams {
+                    duck_amount_db: parsed.get_f64("DuckAmountDb", -12.0),
+                    inner_fade_down_sec: parsed.get_f64("InnerFadeDownLen", 0.0),
+                    inner_fade_up_sec: parsed.get_f64("InnerFadeUpLen", 0.0),
+                    outer_fade_down_sec: parsed.get_f64("OuterFadeDownLen", 0.5),
+                    outer_fade_up_sec: parsed.get_f64("OuterFadeUpLen", 0.5),
+                    threshold_db: parsed.get_f64("ThresholdDb", -30.0),
+                    maximum_pause_sec: parsed.get_f64("MaximumPause", 1.0),
+                },
+            },
+            "ClipFix" => Command::ClipFix {
+                threshold_pct: parsed.get_f64("THRESHOLD", 95.0),
+                reduce_amp_db: parsed.get_f64("GAIN", -9.0),
+            },
+            "LoudnessNormalization" => Command::LoudnessNormalize {
+                target_lufs: parsed.get_f64("LUFSLevel", -23.0),
             },
             "Reverb" => Command::Reverb {
                 params: ReverbParams {

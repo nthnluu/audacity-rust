@@ -215,7 +215,7 @@
       "oracle_bin": "oracle/build/oracle_audacity_effects",
       "rust_oracle_bin": "audacity-effects-oracle",
       "max_attempts": 10,
-      "attempts": 3,
+      "attempts": 4,
       "oracle_kind": "real_audacity_app"
     },
     {
