@@ -108,12 +108,12 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([860.0, 540.0])
-            .with_title("Audacity-RS — Rust Port of Audacity 3.7.9 (WIP)"),
+            .with_title("Audacity"),
         ..Default::default()
     };
 
     eframe::run_native(
-        "Audacity-RS",
+        "Audacity",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_visuals(egui::Visuals::light());

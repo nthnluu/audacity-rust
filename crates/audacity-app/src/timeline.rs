@@ -563,27 +563,30 @@ pub fn draw_label_track(
     });
 }
 
-/// Renders a live growing red waveform lane while hardware microphone recording is active.
+/// Renders a live growing waveform lane while recording, matching Audacity's standard Audio track look.
 pub fn draw_live_recording_lane(
     ui: &mut egui::Ui,
+    track_number: usize,
     samples: &[f32],
     sample_rate: f64,
     zoom: &ZoomInfo,
     panel_width: f32,
     light_theme: bool,
 ) {
-    let lane_height = 104.0_f32;
-    let (panel_bg, panel_border, canvas_bg) = if light_theme {
+    let lane_height = 126.0_f32;
+    let (panel_bg, panel_border, meta_col, canvas_bg) = if light_theme {
         (
-            Color32::from_rgb(245, 224, 224),
-            Color32::from_rgb(205, 95, 95),
-            Color32::from_rgb(252, 244, 244),
+            Color32::from_rgb(230, 233, 240),
+            Color32::from_rgb(178, 184, 196),
+            Color32::from_rgb(80, 86, 100),
+            Color32::from_rgb(244, 246, 250),
         )
     } else {
         (
-            Color32::from_rgb(64, 34, 38),
-            Color32::from_rgb(190, 68, 68),
-            Color32::from_rgb(34, 22, 26),
+            Color32::from_rgb(42, 46, 56),
+            Color32::from_rgb(66, 72, 86),
+            Color32::from_rgb(165, 175, 190),
+            Color32::from_rgb(24, 27, 34),
         )
     };
     ui.horizontal(|ui| {
@@ -600,21 +603,15 @@ pub fn draw_live_recording_lane(
                         ui.set_width(panel_width - 16.0);
                         ui.set_height(lane_height - 16.0);
                         ui.vertical(|ui| {
-                            ui.label(
-                                egui::RichText::new("● Recording Live")
-                                    .strong()
-                                    .color(Color32::from_rgb(215, 45, 45)),
-                            );
-                            let dur = (samples.len() as f64) / sample_rate.max(1.0);
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.strong(format!("Audio {track_number}"));
                             ui.label(
                                 egui::RichText::new(format!(
-                                    "{} Hz · {dur:.2}s",
+                                    "Mono, {}Hz\n32-bit float",
                                     sample_rate as u32
                                 ))
-                                .size(11.0),
-                            );
-                            ui.label(
-                                egui::RichText::new("Press Stop or Space to finish").size(10.0),
+                                .size(10.5)
+                                .color(meta_col),
                             );
                         });
                     });
@@ -626,6 +623,18 @@ pub fn draw_live_recording_lane(
         painter.rect_filled(rect, 0.0, canvas_bg);
         let mid_y = rect.center().y;
         let half_h = rect.height() * 0.44;
+        let axis_col = if light_theme {
+            Color32::from_rgb(195, 200, 212)
+        } else {
+            Color32::from_rgb(55, 62, 78)
+        };
+        painter.line_segment(
+            [
+                Pos2::new(rect.left(), mid_y),
+                Pos2::new(rect.right(), mid_y),
+            ],
+            Stroke::new(0.8_f32, axis_col),
+        );
         let w = (rect.width().round() as usize).clamp(1, 2048);
         let cols = compute_waveform_columns(samples, sample_rate, zoom.hpos, zoom.zoom(), w);
         for (x, col) in cols.iter().enumerate() {
@@ -637,7 +646,7 @@ pub fn draw_live_recording_lane(
             let y_bot = mid_y - col.min.clamp(-1.0, 1.0) * half_h;
             painter.line_segment(
                 [Pos2::new(px, y_top), Pos2::new(px, y_bot.max(y_top + 1.0))],
-                Stroke::new(1.0_f32, Color32::from_rgb(215, 58, 58)),
+                Stroke::new(1.0_f32, Color32::from_rgb(58, 108, 214)),
             );
         }
         painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, panel_border));
