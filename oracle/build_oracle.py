@@ -132,10 +132,43 @@ def build_audacity_formats() -> Path:
     return out
 
 
+def build_audacity_geometry() -> Path:
+    BUILD.mkdir(parents=True, exist_ok=True)
+    out = BUILD / "oracle_audacity_geometry"
+    lib_geom = REF / "libraries" / "lib-screen-geometry"
+    lib_sel = REF / "libraries" / "lib-time-frequency-selection"
+    cmd = [
+        "clang++",
+        *detect_macos_sdk_flags(),
+        "-std=c++17",
+        "-O2",
+        "-ffp-contract=off",
+        "-Wno-deprecated-declarations",
+        "-DSCREEN_GEOMETRY_API=",
+        "-DTIME_FREQUENCY_SELECTION_API=",
+        f"-I{COMPAT}",
+        f"-I{lib_geom}",
+        f"-I{lib_sel}",
+        f"-I{SHIMS}",
+        str(SHIMS / "oracle_audacity_geometry.cpp"),
+        str(lib_geom / "ZoomInfo.cpp"),
+        "-o",
+        str(out),
+    ]
+    print("Compiling C++ reference oracle for audacity-geometry...")
+    proc = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
+    if proc.returncode != 0:
+        print(proc.stderr)
+        raise SystemExit(proc.returncode)
+    print(f"Built {out.relative_to(ROOT)}")
+    return out
+
+
 BUILDERS = {
     "audacity-math": build_audacity_math,
     "audacity-fft": build_audacity_fft,
     "audacity-formats": build_audacity_formats,
+    "audacity-geometry": build_audacity_geometry,
 }
 
 
