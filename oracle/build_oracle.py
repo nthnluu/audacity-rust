@@ -237,6 +237,30 @@ def build_audacity_mixer() -> Path:
     return out
 
 
+def build_audacity_io() -> Path:
+    BUILD.mkdir(parents=True, exist_ok=True)
+    out = BUILD / "oracle_audacity_io"
+    cmd = [
+        "clang++",
+        *detect_macos_sdk_flags(),
+        "-std=c++17",
+        "-O2",
+        "-ffp-contract=off",
+        "-Wno-deprecated-declarations",
+        f"-I{SHIMS}",
+        str(SHIMS / "oracle_audacity_io.cpp"),
+        "-o",
+        str(out),
+    ]
+    print("Compiling C++ reference oracle for audacity-io...")
+    proc = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
+    if proc.returncode != 0:
+        print(proc.stderr)
+        raise SystemExit(proc.returncode)
+    print(f"Built {out.relative_to(ROOT)}")
+    return out
+
+
 BUILDERS = {
     "audacity-math": build_audacity_math,
     "audacity-fft": build_audacity_fft,
@@ -245,6 +269,7 @@ BUILDERS = {
     "audacity-project": build_audacity_project,
     "audacity-tracks": build_audacity_tracks,
     "audacity-mixer": build_audacity_mixer,
+    "audacity-io": build_audacity_io,
 }
 
 

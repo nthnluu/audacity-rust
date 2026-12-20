@@ -3,6 +3,7 @@
   "evals/suites/audacity_fft.py": "dea4a9f596faf85a1cd30b4317fc787ca958f34ca268e0a9e52571c484b9bd2c",
   "evals/suites/audacity_formats.py": "bc7f2cf15166f6a6386ac9bb690a9fcc784e70f51ca10149b86cecf57f4440bb",
   "evals/suites/audacity_geometry.py": "c8816c9f25f2352a94063b572b505ee4f9b009aac01764c415901e38886ce0ef",
+  "evals/suites/audacity_io.py": "baaf6d1292f7e9e4bce883a259b5d0b99926fc1edf852c5f4bd1d435df7ae6a9",
   "evals/suites/audacity_math.py": "4bd938b65699e50c1dd8e0c3ac46c8ea41c2918fa85feb4a74749d19c9ec2645",
   "evals/suites/audacity_mixer.py": "a4c12555906b87976923efd849d079408fac1dafca35265bce6156d98ce74ae7",
   "evals/suites/audacity_project.py": "f0d43d063323a57449ab8bdc6099e91736abd765d45bebb3fa79b60f2c092c1d",
