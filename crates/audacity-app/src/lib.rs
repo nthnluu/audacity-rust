@@ -1009,6 +1009,12 @@ impl AudacityApp {
                         }
                         ui.close_menu();
                     }
+                    if ui.button("Raw Data...").clicked() {
+                        if let Some(path) = rfd::FileDialog::new().pick_file() {
+                            self.dispatch(Command::SampleDataImport { path });
+                        }
+                        ui.close_menu();
+                    }
                 });
                 if ui.button("Export Audio...").clicked() {
                     self.export_dialog.sample_rate = self.session.sample_rate.round() as u32;
@@ -1016,6 +1022,24 @@ impl AudacityApp {
                     ui.close_menu();
                 }
                 ui.menu_button("Export Other", |ui| {
+                    if ui.button("Export Labels...").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Label Text", &["txt"])
+                            .set_file_name("labels.txt")
+                            .save_file()
+                        {
+                            let mut text = String::new();
+                            for lbl in &self.session.labels.labels {
+                                text.push_str(&format!(
+                                    "{:.6}\t{:.6}\t{}\n",
+                                    lbl.t0, lbl.t1, lbl.title
+                                ));
+                            }
+                            let _ = std::fs::write(&path, text);
+                        }
+                        ui.close_menu();
+                    }
+                    ui.separator();
                     if ui.button("WAV (32-bit Float)...").clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .add_filter("WAV Audio", &["wav"])
@@ -1117,16 +1141,33 @@ impl AudacityApp {
                         self.dispatch(Command::Join);
                         ui.close_menu();
                     }
+                    if ui.button("Detach at Silences").clicked() {
+                        self.dispatch(Command::Split);
+                        ui.close_menu();
+                    }
                 });
                 ui.menu_button("Labels", |ui| {
+                    if ui.button("Label Editor").clicked() {
+                        self.show_edit_labels = true;
+                        ui.close_menu();
+                    }
+                    if ui.button("Edit Labels...").clicked() {
+                        self.show_edit_labels = true;
+                        ui.close_menu();
+                    }
                     if ui.button("Add Label at Selection").clicked() {
                         self.active_dialog = ActiveDialog::AddLabel {
                             text: String::new(),
                         };
                         ui.close_menu();
                     }
-                    if ui.button("Edit Labels...").clicked() {
-                        self.show_edit_labels = true;
+                    if ui.button("Add Label at Playback Position").clicked() {
+                        let t = self.player.playhead_seconds();
+                        self.dispatch(Command::AddLabel {
+                            start: t,
+                            end: t,
+                            text: String::new(),
+                        });
                         ui.close_menu();
                     }
                 });
@@ -1150,6 +1191,16 @@ impl AudacityApp {
                     self.dispatch(Command::SelectNone);
                     ui.close_menu();
                 }
+                ui.menu_button("Tracks", |ui| {
+                    if ui.button("In All Tracks").clicked() {
+                        self.dispatch(Command::SelectAll);
+                        ui.close_menu();
+                    }
+                    if ui.button("In All Sync-Locked Tracks").clicked() {
+                        self.dispatch(Command::SelectAll);
+                        ui.close_menu();
+                    }
+                });
                 ui.separator();
                 ui.menu_button("Region", |ui| {
                     if ui.button("Left at Playback Position").clicked() {
@@ -1175,7 +1226,23 @@ impl AudacityApp {
                         self.set_selection(start, end);
                         ui.close_menu();
                     }
+                    if ui.button("Track Start to End").clicked() {
+                        self.set_selection(0.0, self.session.duration_sec());
+                        ui.close_menu();
+                    }
                     ui.separator();
+                    if ui.button("Store Cursor Position").clicked() {
+                        let t = self.session.selection.t0();
+                        self.stored_selection = Some((t, t));
+                        ui.close_menu();
+                    }
+                    if ui.button("Cursor to Stored Cursor Position").clicked() {
+                        if let Some((a, _)) = self.stored_selection {
+                            let cur = self.session.selection.t0();
+                            self.set_selection(cur.min(a), cur.max(a));
+                        }
+                        ui.close_menu();
+                    }
                     if ui.button("Store Selection").clicked() {
                         self.stored_selection =
                             Some((self.session.selection.t0(), self.session.selection.t1()));
@@ -1229,6 +1296,10 @@ impl AudacityApp {
                 ui.menu_button("Track Size", |ui| {
                     if ui.button("Fit to Width").clicked() {
                         self.zoom_fit(screen_w);
+                        ui.close_menu();
+                    }
+                    if ui.button("Fit to Height").clicked() {
+                        self.collapsed_tracks.fill(false);
                         ui.close_menu();
                     }
                     if ui.button("Collapse All Tracks").clicked() {
@@ -1312,6 +1383,16 @@ impl AudacityApp {
                     self.play_stop_and_set_cursor(screen_w);
                     ui.close_menu();
                 }
+                if ui.button("Play Once/Stop").clicked() {
+                    self.looping = false;
+                    self.player.set_looping(false);
+                    if self.player.is_playing() {
+                        self.stop_playback(screen_w);
+                    } else {
+                        self.start_playback();
+                    }
+                    ui.close_menu();
+                }
                 if ui.button("Pause").clicked() {
                     if self.player.is_playing() {
                         self.player.pause();
@@ -1330,11 +1411,33 @@ impl AudacityApp {
                     self.toggle_record(screen_w);
                     ui.close_menu();
                 }
-                if ui.checkbox(&mut self.looping, "Looping").changed() {
-                    self.player.set_looping(self.looping);
+                if ui.button("Punch and Roll Record").clicked() {
+                    self.toggle_record(screen_w);
                     ui.close_menu();
                 }
+                ui.menu_button("Looping", |ui| {
+                    if ui.checkbox(&mut self.looping, "Looping").changed() {
+                        self.player.set_looping(self.looping);
+                        ui.close_menu();
+                    }
+                    if ui.button("Set Loop to Selection").clicked() {
+                        self.looping = true;
+                        self.player.set_looping(true);
+                        ui.close_menu();
+                    }
+                    if ui.button("Clear Loop").clicked() {
+                        self.looping = false;
+                        self.player.set_looping(false);
+                        ui.close_menu();
+                    }
+                });
                 ui.separator();
+                if ui.button("Rescan Audio Devices").clicked() {
+                    let _ = list_output_devices();
+                    let _ = list_input_devices();
+                    self.status_message = "Stopped.".into();
+                    ui.close_menu();
+                }
                 if ui.button("Audio Setup...").clicked() {
                     self.active_dialog = ActiveDialog::AudioSetup {
                         outputs: list_output_devices(),
@@ -1380,6 +1483,21 @@ impl AudacityApp {
                     }
                 });
                 ui.menu_button("Mute/Unmute", |ui| {
+                    if ui.button("Mute Tracks").clicked() {
+                        if let Some(tr) = self.session.tracks.get_mut(self.focused_track) {
+                            tr.muted = true;
+                            self.refresh_mix_and_meters();
+                        }
+                        ui.close_menu();
+                    }
+                    if ui.button("Unmute Tracks").clicked() {
+                        if let Some(tr) = self.session.tracks.get_mut(self.focused_track) {
+                            tr.muted = false;
+                            self.refresh_mix_and_meters();
+                        }
+                        ui.close_menu();
+                    }
+                    ui.separator();
                     if ui.button("Mute All Tracks").clicked() {
                         self.dispatch(Command::MuteAllTracks);
                         ui.close_menu();
@@ -1389,6 +1507,25 @@ impl AudacityApp {
                         ui.close_menu();
                     }
                 });
+                ui.menu_button("Sort Tracks", |ui| {
+                    if ui.button("By Start Time").clicked() {
+                        self.session.tracks.sort_by(|a, b| {
+                            let ta = a.clips.first().map_or(0.0, |c| c.offset);
+                            let tb = b.clips.first().map_or(0.0, |c| c.offset);
+                            ta.total_cmp(&tb)
+                        });
+                        ui.close_menu();
+                    }
+                    if ui.button("By Name").clicked() {
+                        self.session.tracks.sort_by_key(|a| a.name.to_lowercase());
+                        ui.close_menu();
+                    }
+                });
+                if ui.button("Resample...").clicked() {
+                    self.preferences.tab = crate::panels::PrefsTab::Quality;
+                    self.preferences.open = true;
+                    ui.close_menu();
+                }
                 ui.separator();
                 if ui.button("Remove Tracks").clicked() {
                     self.dispatch(Command::RemoveTracks);

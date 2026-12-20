@@ -629,21 +629,29 @@ pub fn change_pitch(samples: &[f32], sample_rate: f64, semitones: f64) -> Vec<f3
     out
 }
 
-/// Port of `AutoDuckBase.cpp`: reduces `target` gain when `control` RMS exceeds threshold.
+/// Verbatim port of `AutoDuckBase.cpp` (`libraries/lib-builtin-effects/AutoDuckBase.cpp`):
+/// detects RMS regions above `threshold_db` on `control` and applies exponential (linear-in-dB) duck fades to `target`.
 pub fn auto_duck(target: &mut [f32], control: &[f32], sample_rate: f64, params: &AutoDuckParams) {
     const RMS_WINDOW: usize = 100;
     if target.is_empty() || control.is_empty() {
         return;
     }
-    let duck_gain = db_to_linear(params.duck_amount_db.clamp(-48.0, 0.0)) as f32;
-    let thresh_lin = db_to_linear(params.threshold_db);
-    let thresh_sq_sum = thresh_lin * thresh_lin * (RMS_WINDOW as f64);
+    let n = target.len();
+    let start = (params.outer_fade_down_sec * sample_rate).round().max(0.0) as usize;
+    let end = n.saturating_sub((params.outer_fade_up_sec * sample_rate).round().max(0.0) as usize);
+    if end <= start {
+        return;
+    }
+
     let max_pause = params
         .maximum_pause_sec
         .max(params.outer_fade_down_sec + params.outer_fade_up_sec);
     let min_pause_samples = (max_pause * sample_rate).round() as usize;
 
-    let mut rms_buf = [0.0_f64; RMS_WINDOW];
+    let thresh_lin = db_to_linear(params.threshold_db);
+    let thresh_sq_sum = thresh_lin * thresh_lin * (RMS_WINDOW as f64);
+
+    let mut rms_buf = [0.0_f32; RMS_WINDOW];
     let mut rms_pos = 0_usize;
     let mut rms_sum = 0.0_f64;
     let mut regions: Vec<(f64, f64)> = Vec::new();
@@ -651,12 +659,12 @@ pub fn auto_duck(target: &mut [f32], control: &[f32], sample_rate: f64, params: 
     let mut reg_start = 0.0_f64;
     let mut pause_count = 0_usize;
 
-    let n = target.len().min(control.len());
-    for (i, &c) in control.iter().enumerate().take(n) {
-        rms_sum -= rms_buf[rms_pos];
-        let sq = f64::from(c) * f64::from(c);
+    for i in start..end {
+        let c = control.get(i).copied().unwrap_or(0.0);
+        rms_sum -= f64::from(rms_buf[rms_pos]);
+        let sq = c * c;
         rms_buf[rms_pos] = sq;
-        rms_sum += sq;
+        rms_sum += f64::from(sq);
         rms_pos = (rms_pos + 1) % RMS_WINDOW;
 
         if rms_sum > thresh_sq_sum {
@@ -669,35 +677,41 @@ pub fn auto_duck(target: &mut [f32], control: &[f32], sample_rate: f64, params: 
             pause_count += 1;
             if pause_count >= min_pause_samples {
                 let reg_end = ((i - pause_count) as f64) / sample_rate;
-                regions.push((reg_start, reg_end.max(reg_start)));
+                regions.push((
+                    reg_start - params.outer_fade_down_sec,
+                    reg_end + params.outer_fade_up_sec,
+                ));
                 in_region = false;
             }
         }
     }
     if in_region {
-        regions.push((reg_start, (n as f64) / sample_rate));
+        let reg_end = ((end - pause_count) as f64) / sample_rate;
+        regions.push((
+            reg_start - params.outer_fade_down_sec,
+            reg_end + params.outer_fade_up_sec,
+        ));
     }
 
-    for (r0, r1) in regions {
-        let fd_start = (r0 - params.outer_fade_down_sec).max(0.0);
-        let fd_end = r0 + params.inner_fade_down_sec;
-        let fu_start = (r1 - params.inner_fade_up_sec).max(fd_end);
-        let fu_end = r1 + params.outer_fade_up_sec;
+    let fade_down_samples = ((params.outer_fade_down_sec + params.inner_fade_down_sec)
+        * sample_rate)
+        .round()
+        .max(1.0);
+    let fade_up_samples = ((params.outer_fade_up_sec + params.inner_fade_up_sec) * sample_rate)
+        .round()
+        .max(1.0);
+    let fade_down_step = (params.duck_amount_db / fade_down_samples) as f32;
+    let fade_up_step = (params.duck_amount_db / fade_up_samples) as f32;
+    let duck_db = params.duck_amount_db as f32;
 
-        let i0 = ((fd_start * sample_rate).floor() as usize).min(target.len());
-        let i1 = ((fu_end * sample_rate).ceil() as usize).min(target.len());
-        for (i, sample) in target.iter_mut().enumerate().take(i1).skip(i0) {
-            let t = (i as f64) / sample_rate;
-            let g = if t < fd_end && fd_end > fd_start {
-                let f = ((t - fd_start) / (fd_end - fd_start)).clamp(0.0, 1.0) as f32;
-                1.0 + f * (duck_gain - 1.0)
-            } else if t > fu_start && fu_end > fu_start {
-                let f = ((t - fu_start) / (fu_end - fu_start)).clamp(0.0, 1.0) as f32;
-                duck_gain + f * (1.0 - duck_gain)
-            } else {
-                duck_gain
-            };
-            *sample *= g;
+    for (t0, t1) in regions {
+        let r_start = ((t0 * sample_rate).round().max(0.0) as usize).min(target.len());
+        let r_end = ((t1 * sample_rate).round().max(0.0) as usize).min(target.len());
+        for (i, sample) in target.iter_mut().enumerate().take(r_end).skip(r_start) {
+            let gain_down = fade_down_step * ((i - r_start) as f32);
+            let gain_up = fade_up_step * ((r_end - i) as f32);
+            let gain_db = gain_down.max(gain_up).max(duck_db);
+            *sample = (f64::from(*sample) * db_to_linear(f64::from(gain_db))) as f32;
         }
     }
 }
@@ -768,68 +782,91 @@ pub fn adjustable_fade(samples: &mut [f32], start_gain: f64, end_gain: f64, mid_
 }
 
 /// Audacity Crossfade Clips (`plug-ins/crossfadeclips.ny`) equal-power cosine crossfade.
-pub fn crossfade_clips(samples: &mut [f32]) {
+/// Blends the first half (`fade-out`) with the second half (`fade-in`), returning `n / 2` samples.
+pub fn crossfade_clips_vec(samples: &[f32]) -> Vec<f32> {
     let n = samples.len();
     if n < 4 {
-        return;
+        return samples.to_vec();
     }
     let half = n / 2;
-    let left = samples[..half].to_vec();
-    let right = samples[half..].to_vec();
-    let len = half.min(right.len());
-    let mut blended = Vec::with_capacity(len);
-    for i in 0..len {
-        let t = (i as f64) / ((len - 1).max(1) as f64);
-        let fade_out = (t * PI * 0.5).cos() as f32;
-        let fade_in = (t * PI * 0.5).sin() as f32;
-        blended.push(left[i] * fade_out + right[i] * fade_in);
+    let left = &samples[..half];
+    let right = &samples[n - half..];
+    let mut blended = Vec::with_capacity(half);
+    for i in 0..half {
+        let t = (i as f64) / (half as f64);
+        let fade_out = (t * PI * 0.5).cos();
+        let fade_in = (t * PI * 0.5).sin();
+        blended.push((f64::from(left[i]) * fade_out + f64::from(right[i]) * fade_in) as f32);
     }
-    samples[..len].copy_from_slice(&blended);
-    for s in &mut samples[len..] {
-        *s = 0.0;
-    }
+    blended
 }
 
-/// Audacity Clip Fix (`plug-ins/clipfix.ny`) cubic interpolation over clipped plateaus.
+/// In-place wrapper for `crossfade_clips_vec` (writes blended crossfade to prefix, zeroes tail).
+pub fn crossfade_clips(samples: &mut [f32]) {
+    let blended = crossfade_clips_vec(samples);
+    let len = blended.len().min(samples.len());
+    samples[..len].copy_from_slice(&blended[..len]);
+    samples[len..].fill(0.0);
+}
+
+/// Audacity Clip Fix (`plug-ins/clipfix.ny`) exact cubic spline interpolation over clipped regions.
 pub fn clip_fix(samples: &mut [f32], threshold_pct: f64, reduce_amp_db: f64) {
+    const SLOPELENGTH: usize = 4;
     let n = samples.len();
-    if n < 6 {
+    if n <= SLOPELENGTH * 2 {
+        let scale = db_to_linear(reduce_amp_db) as f32;
+        for s in samples.iter_mut() {
+            *s *= scale;
+        }
         return;
     }
-    let thresh = (threshold_pct.clamp(1.0, 100.0) / 100.0) as f32;
-    let mut i = 1;
-    while i + 1 < n {
-        if samples[i].abs() >= thresh {
-            let start = i;
-            let sign = samples[i].signum();
-            while i + 1 < n && samples[i].abs() >= thresh && samples[i].signum() == sign {
-                i += 1;
-            }
-            let end = i;
-            if start >= 2 && end + 1 < n && end > start {
-                let y0 = samples[start - 1];
-                let m0 = samples[start - 1] - samples[start - 2];
-                let y1 = samples[end];
-                let m1 = samples[end + 1] - samples[end];
-                let span = (end - (start - 1)) as f32;
-                for (k, slot) in samples.iter_mut().enumerate().take(end).skip(start) {
-                    let t = ((k - (start - 1)) as f32) / span;
-                    let t2 = t * t;
-                    let t3 = t2 * t;
-                    let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
-                    let h10 = t3 - 2.0 * t2 + t;
-                    let h01 = -2.0 * t3 + 3.0 * t2;
-                    let h11 = t3 - t2;
-                    *slot = h00 * y0 + h10 * (m0 * span) + h01 * y1 + h11 * (m1 * span);
-                }
-            }
-        } else {
-            i += 1;
+    let peak = samples
+        .iter()
+        .fold(0.0_f64, |acc, &x| acc.max(f64::from(x).abs()));
+    let thresh = (threshold_pct.clamp(0.0, 100.0) / 100.0) * peak;
+
+    let mut exit_list: Vec<usize> = Vec::new();
+    let mut return_list: Vec<usize> = Vec::new();
+    let last_sample = n - SLOPELENGTH;
+    for i in SLOPELENGTH..last_sample {
+        let cur_over = f64::from(samples[i]).abs() >= thresh;
+        let prev_over = f64::from(samples[i - 1]).abs() >= thresh;
+        if cur_over && !prev_over {
+            exit_list.push(i - 1);
+        } else if !cur_over && prev_over {
+            return_list.push(i);
         }
     }
-    let scale = db_to_linear(reduce_amp_db) as f32;
+    // If audio begins inside a clipped region, discard first return (plug-ins/clipfix.ny:83-84)
+    if f64::from(samples[SLOPELENGTH - 1]).abs() >= thresh && !return_list.is_empty() {
+        return_list.remove(0);
+    }
+
+    let dur = SLOPELENGTH - 1; // 3 samples
+    let dur_f = dur as f64;
+    for (&t0, &t1) in exit_list.iter().zip(return_list.iter()) {
+        if t1 <= t0 || t0 < dur || t1 + dur >= n {
+            continue;
+        }
+        let y0 = f64::from(samples[t0]);
+        let y1 = f64::from(samples[t1]);
+        let d0 = (y0 - f64::from(samples[t0 - dur])) / dur_f;
+        let d1 = (f64::from(samples[t1 + dur]) - y1) / dur_f;
+        let dt = (t1 - t0) as f64;
+        let m = (d1 + d0) / (dt * dt);
+        let b = d1 / dt - m * (t1 as f64);
+        for (j, slot) in samples.iter_mut().enumerate().take(t1).skip(t0 + 1) {
+            let jf = j as f64;
+            let val = ((t1 - j) as f64) * (y0 / dt)
+                + ((j - t0) as f64) * (y1 / dt)
+                + ((j - t0) as f64) * (jf - (t1 as f64)) * (m * jf + b);
+            *slot = val as f32;
+        }
+    }
+
+    let scale = db_to_linear(reduce_amp_db);
     for s in samples.iter_mut() {
-        *s *= scale;
+        *s = (f64::from(*s) * scale) as f32;
     }
 }
 

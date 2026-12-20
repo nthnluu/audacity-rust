@@ -1,6 +1,6 @@
 {
   "reference_tag": "Audacity-3.7.9",
-  "generated_at": "2026-12-20T20:59:42.213372+00:00",
+  "generated_at": "2026-12-20T23:35:54.025548+00:00",
   "excluded_scopes": [
     "Audacity Cloud / audio.com sync (lib-cloud-audiocom, lib-network-manager)",
     "Third-party external plugin binaries (Apple AudioUnits, Xfer VSTs, etc.)",
@@ -8,8 +8,8 @@
   ],
   "summary": {
     "total_items": 143,
-    "verified_items": 44,
-    "needs_real_oracle_items": 67,
+    "verified_items": 52,
+    "needs_real_oracle_items": 59,
     "pending_items": 32
   },
   "items": [
@@ -623,7 +623,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/AutoDuckBase.cpp",
       "upstream_loc": 401,
       "rust_target": "crates/audacity-effects/src/stage3.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:BassTrebleBase",
@@ -767,7 +767,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/LegacyCompressorBase.cpp",
       "upstream_loc": 374,
       "rust_target": "crates/audacity-effects/src/stage4.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:LoudnessBase",
@@ -965,7 +965,7 @@
       "upstream_path": "reference/audacity/plug-ins/SpectralEditMulti.ny",
       "upstream_loc": 70,
       "rust_target": "crates/audacity-effects/src/stage4.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:SpectralEditParametricEQ",
@@ -974,7 +974,7 @@
       "upstream_path": "reference/audacity/plug-ins/SpectralEditParametricEQ.ny",
       "upstream_loc": 70,
       "rust_target": "crates/audacity-effects/src/stage4.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:SpectralEditShelves",
@@ -983,7 +983,7 @@
       "upstream_path": "reference/audacity/plug-ins/SpectralEditShelves.ny",
       "upstream_loc": 77,
       "rust_target": "crates/audacity-effects/src/stage4.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:StudioFadeOut",
@@ -1019,7 +1019,7 @@
       "upstream_path": "reference/audacity/plug-ins/clipfix.ny",
       "upstream_loc": 108,
       "rust_target": "crates/audacity-effects/src/stage3.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:crossfadeclips",
@@ -1028,7 +1028,7 @@
       "upstream_path": "reference/audacity/plug-ins/crossfadeclips.ny",
       "upstream_loc": 132,
       "rust_target": "crates/audacity-effects/src/stage3.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:crossfadetracks",
@@ -1037,7 +1037,7 @@
       "upstream_path": "reference/audacity/plug-ins/crossfadetracks.ny",
       "upstream_loc": 85,
       "rust_target": "crates/audacity-effects/src/stage4.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "stock_effect:delay",

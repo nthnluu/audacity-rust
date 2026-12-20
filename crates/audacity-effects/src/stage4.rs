@@ -28,6 +28,7 @@ pub struct LegacyCompressorParams {
     pub attack_sec: f64,
     pub release_sec: f64,
     pub normalize_0db: bool,
+    pub use_peak: bool,
 }
 
 impl Default for LegacyCompressorParams {
@@ -39,6 +40,7 @@ impl Default for LegacyCompressorParams {
             attack_sec: 0.2,
             release_sec: 1.0,
             normalize_0db: true,
+            use_peak: false,
         }
     }
 }
@@ -125,59 +127,106 @@ pub fn shelf_filter(
     out
 }
 
-/// Port of `LegacyCompressorBase.cpp` classic RMS lookahead compressor.
+/// Verbatim port of `LegacyCompressorBase.cpp` (Roger Dannenberg's lookahead `Follow()` envelope
+/// follower + RMS/Peak compression + optional 0 dB peak normalization pass).
 pub fn legacy_compressor(
     samples: &[f32],
     sample_rate: f64,
     params: &LegacyCompressorParams,
 ) -> Vec<f32> {
+    const CIRCLE_SIZE: usize = 100;
     if samples.is_empty() {
         return Vec::new();
     }
-    let thresh = db_to_linear(params.threshold_db);
-    let floor = db_to_linear(params.noise_floor_db);
-    let ratio = params.ratio.max(1.0);
-    let att_coeff = (-1.0 / (params.attack_sec.max(0.01) * sample_rate)).exp();
-    let rel_coeff = (-1.0 / (params.release_sec.max(0.01) * sample_rate)).exp();
-    let win = ((0.05 * sample_rate).round() as usize).clamp(16, 4096);
+    let threshold = db_to_linear(params.threshold_db);
+    let noise_floor = db_to_linear(params.noise_floor_db);
+    let attack_inv_factor = (threshold.ln() / (sample_rate * params.attack_sec + 0.5)).exp();
+    let decay_factor = (threshold.ln() / (sample_rate * params.release_sec + 0.5)).exp();
+    let compression = if params.ratio > 1.0 {
+        1.0 - 1.0 / params.ratio
+    } else {
+        0.0
+    };
 
-    // RMS envelope
-    let mut env = vec![0.0_f64; samples.len()];
-    let mut sum_sq = 0.0_f64;
-    let mut cur = 0.0_f64;
-    for (i, &s) in samples.iter().enumerate() {
-        let sq = f64::from(s) * f64::from(s);
-        sum_sq += sq;
-        if i >= win {
-            let old = f64::from(samples[i - win]);
-            sum_sq = (sum_sq - old * old).max(0.0);
+    // LegacyCompressorBase::TwoBufferProcessPass1: initialize mLastLevel to peak of first buffer
+    let mut last_level = threshold;
+    for &s in samples {
+        let a = f64::from(s).abs();
+        if last_level < a {
+            last_level = a;
         }
-        let rms = (sum_sq / (i.min(win - 1) + 1) as f64).sqrt();
-        cur = if rms > cur {
-            att_coeff * cur + (1.0 - att_coeff) * rms
-        } else {
-            rel_coeff * cur + (1.0 - rel_coeff) * rms
-        };
-        env[i] = cur;
     }
 
-    let mut out = Vec::with_capacity(samples.len());
-    let mut peak = 0.0_f32;
-    for (&s, &e) in samples.iter().zip(env.iter()) {
-        let gain = if e > thresh && e > floor {
-            (e / thresh).powf(1.0 / ratio - 1.0)
+    let mut circle = [0.0_f64; CIRCLE_SIZE];
+    let mut circle_pos = 0_usize;
+    let mut rms_sum = 0.0_f64;
+    let mut noise_counter = 100_usize;
+
+    // Pass 1a: Forward envelope follower with decay & noise-floor hold
+    let mut env = vec![0.0_f32; samples.len()];
+    let mut last = last_level;
+    for (i, &s) in samples.iter().enumerate() {
+        let level = if params.use_peak {
+            f64::from(s).abs()
         } else {
-            1.0
+            rms_sum -= circle[circle_pos];
+            let sq = f64::from(s) * f64::from(s);
+            circle[circle_pos] = sq;
+            rms_sum += sq;
+            circle_pos = (circle_pos + 1) % CIRCLE_SIZE;
+            (rms_sum / (CIRCLE_SIZE as f64)).max(0.0).sqrt()
         };
-        let y = (f64::from(s) * gain) as f32;
-        peak = peak.max(y.abs());
+        if level < noise_floor {
+            noise_counter += 1;
+        } else {
+            noise_counter = 0;
+        }
+        if noise_counter < 100 {
+            last *= decay_factor;
+            if last < threshold {
+                last = threshold;
+            }
+            if level > last {
+                last = level;
+            }
+        }
+        env[i] = last as f32;
+    }
+
+    // Pass 1b: Backward lookahead attack pass
+    for e in env.iter_mut().rev() {
+        last *= attack_inv_factor;
+        if last < threshold {
+            last = threshold;
+        }
+        if f64::from(*e) < last {
+            *e = last as f32;
+        } else {
+            last = f64::from(*e);
+        }
+    }
+
+    // DoCompression + track peak for optional pass 2 normalization
+    let mut out = Vec::with_capacity(samples.len());
+    let mut max_val = 0.0_f64;
+    for (&s, &e) in samples.iter().zip(env.iter()) {
+        let env_d = f64::from(e);
+        let y = if params.use_peak {
+            (f64::from(s) * (1.0 / env_d).powf(compression)) as f32
+        } else {
+            (f64::from(s) * (threshold / env_d).powf(compression)) as f32
+        };
+        let ay = f64::from(y).abs();
+        if max_val < ay {
+            max_val = ay;
+        }
         out.push(y);
     }
 
-    if params.normalize_0db && peak > 1e-6 {
-        let scale = 1.0 / peak;
+    if params.normalize_0db && max_val != 0.0 {
+        let max_f = max_val as f32;
         for s in &mut out {
-            *s *= scale;
+            *s /= max_f;
         }
     }
     out
@@ -302,27 +351,50 @@ pub fn spectral_delete(samples: &[f32], sample_rate: f64, f_low: f64, f_high: f6
         .collect()
 }
 
-/// Port of `plug-ins/SpectralEditMulti.ny`: applies Notch (both bounds), High-Pass (low only),
-/// or Low-Pass (high only) according to spectral selection `(f_low, f_high)`.
+/// Blends `wet` and `dry` with Audacity's 10ms linear spectral-edit edge crossfade
+/// (`t1 = min(trunc(0.01*sr), n/2)`, `t2 = max(n - t1, n/2)` from `SpectralEdit*.ny`).
+fn blend_spectral_10ms(dry: &[f32], wet: &[f32], sample_rate: f64) -> Vec<f32> {
+    let n = dry.len().min(wet.len());
+    let transition = (0.01 * sample_rate).trunc() as usize;
+    let t1 = transition.min(n / 2);
+    let t2 = n.saturating_sub(transition).max(n / 2);
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let env = if t1 > 0 && i < t1 {
+            (i as f64) / (t1 as f64)
+        } else if i >= t2 && n > t2 {
+            ((n - i) as f64) / ((n - t2) as f64)
+        } else {
+            1.0
+        };
+        out.push((env * f64::from(wet[i]) + (1.0 - env) * f64::from(dry[i])) as f32);
+    }
+    out
+}
+
+/// Port of `plug-ins/SpectralEditMulti.ny`: applies Notch (both bounds), High-Pass (high only),
+/// or Low-Pass (low only) blended with Audacity's 10ms linear crossfade envelope.
 pub fn spectral_edit_multi(
     samples: &[f32],
     sample_rate: f64,
     f_low: Option<f64>,
     f_high: Option<f64>,
 ) -> Vec<f32> {
-    match (f_low, f_high) {
+    let wet = match (f_low, f_high) {
         (Some(lo), Some(hi)) if hi > lo && lo > 0.0 => {
             let fc = (lo * hi).sqrt();
-            let q = (fc / (hi - lo)).clamp(0.1, 50.0);
+            let q = fc / (hi - lo);
             notch_filter(samples, sample_rate, fc, q)
         }
-        (Some(lo), None) if lo > 0.0 => butterworth_filter(samples, sample_rate, lo, 2, true),
-        (None, Some(hi)) if hi > 0.0 => butterworth_filter(samples, sample_rate, hi, 2, false),
-        _ => samples.to_vec(),
-    }
+        (None, Some(hi)) if hi > 0.0 => butterworth_filter(samples, sample_rate, hi, 2, true),
+        (Some(lo), None) if lo > 0.0 => butterworth_filter(samples, sample_rate, lo, 2, false),
+        _ => return samples.to_vec(),
+    };
+    blend_spectral_10ms(samples, &wet, sample_rate)
 }
 
-/// Port of `plug-ins/SpectralEditParametricEQ.ny`: peaking EQ centered on `[f_low, f_high]`.
+/// Port of `plug-ins/SpectralEditParametricEQ.ny` using Nyquist's `eq-band-ccc`
+/// (`nyquist/dspprims.lsp:613-627`) blended with Audacity's 10ms linear envelope.
 pub fn spectral_edit_parametric_eq(
     samples: &[f32],
     sample_rate: f64,
@@ -330,40 +402,46 @@ pub fn spectral_edit_parametric_eq(
     f_high: f64,
     gain_db: f64,
 ) -> Vec<f32> {
-    if samples.is_empty() || f_high <= f_low || gain_db.abs() < 1e-6 {
+    if samples.is_empty() || f_high <= f_low || f_low <= 0.0 || gain_db.abs() < 1e-9 {
         return samples.to_vec();
     }
-    let fc = (f_low.max(1.0) * f_high.max(2.0))
-        .sqrt()
-        .clamp(10.0, sample_rate * 0.49);
-    let q = (fc / (f_high - f_low).max(1.0)).clamp(0.1, 50.0);
-    let w0 = 2.0 * PI * fc / sample_rate;
-    let alpha = w0.sin() / (2.0 * q);
-    let a = 10.0_f64.powf(gain_db / 40.0);
-    let cw = w0.cos();
+    let fc = (f_low * f_high).sqrt();
+    if fc >= sample_rate * 0.5 {
+        return samples.to_vec();
+    }
+    let bw_octaves = (f_high / f_low).log2();
+    let width = bw_octaves * 0.5;
+    let w = 2.0 * PI * fc / sample_rate;
+    let sw = w.sin();
+    let cw = w.cos();
+    let j = 10.0_f64.powf(gain_db / 20.0).sqrt();
+    let g = sw * (0.5 * 2.0_f64.ln() * width * (w / sw)).sinh();
 
-    let b0 = 1.0 + alpha * a;
+    // Note: dspprims.lsp calls `(biquad ...)` with `a1 = -b1` and `a2 = g/J - 1`
+    // (opposite sign convention to Matlab/Direct Form II transposed).
+    let b0 = 1.0 + g * j;
     let b1 = -2.0 * cw;
-    let b2 = 1.0 - alpha * a;
-    let a0 = 1.0 + alpha / a;
-    let a1 = -2.0 * cw;
-    let a2 = 1.0 - alpha / a;
+    let b2 = 1.0 - g * j;
+    let a0 = 1.0 + g / j;
+    let a1_df = b1 / a0; // -(-b1)/a0 = b1/a0
+    let a2_df = (1.0 - g / j) / a0; // -(g/J - 1)/a0
+    let (b0n, b1n, b2n) = (b0 / a0, b1 / a0, b2 / a0);
 
-    let (b0, b1, b2, a1, a2) = (b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0);
     let (mut z1, mut z2) = (0.0_f64, 0.0_f64);
-    let mut out = Vec::with_capacity(samples.len());
+    let mut wet = Vec::with_capacity(samples.len());
     for &s in samples {
         let x = f64::from(s);
-        let w = x - a1 * z1 - a2 * z2;
-        let y = b0 * w + b1 * z1 + b2 * z2;
+        let w0 = x - a1_df * z1 - a2_df * z2;
+        let y = b0n * w0 + b1n * z1 + b2n * z2;
         z2 = z1;
-        z1 = w;
-        out.push(y as f32);
+        z1 = w0;
+        wet.push(y as f32);
     }
-    out
+    blend_spectral_10ms(samples, &wet, sample_rate)
 }
 
-/// Port of `plug-ins/SpectralEditShelves.ny`: applies Low-Shelf & High-Shelf across `[f_low, f_high]`.
+/// Port of `plug-ins/SpectralEditShelves.ny`: mid-shelf (`scale(gain, highshelf(lowshelf(sig, lo, -gain), hi, -gain))`)
+/// blended with Audacity's 10ms linear crossfade envelope.
 pub fn spectral_edit_shelves(
     samples: &[f32],
     sample_rate: f64,
@@ -371,18 +449,29 @@ pub fn spectral_edit_shelves(
     f_high: Option<f64>,
     gain_db: f64,
 ) -> Vec<f32> {
-    let mut buf = samples.to_vec();
-    if let Some(lo) = f_low {
-        if lo > 10.0 {
-            buf = shelf_filter(&buf, sample_rate, false, lo, gain_db, 1.0);
-        }
+    if samples.is_empty() || gain_db.abs() < 1e-9 {
+        return samples.to_vec();
     }
-    if let Some(hi) = f_high {
-        if hi > 10.0 && hi < sample_rate * 0.49 {
-            buf = shelf_filter(&buf, sample_rate, true, hi, gain_db, 1.0);
+    let wet = match (f_low, f_high) {
+        (None, Some(hi)) if hi > 0.0 && hi < sample_rate * 0.5 => {
+            shelf_filter(samples, sample_rate, false, hi, gain_db, 1.0)
         }
-    }
-    buf
+        (Some(lo), None) if lo > 0.0 && lo < sample_rate * 0.5 => {
+            shelf_filter(samples, sample_rate, true, lo, gain_db, 1.0)
+        }
+        (Some(lo), Some(hi)) if hi > lo && lo > 0.0 && hi < sample_rate * 0.5 => {
+            let inv_g = -gain_db;
+            let s1 = shelf_filter(samples, sample_rate, false, lo, inv_g, 1.0);
+            let mut s2 = shelf_filter(&s1, sample_rate, true, hi, inv_g, 1.0);
+            let scale = db_to_linear(gain_db);
+            for s in &mut s2 {
+                *s = (f64::from(*s) * scale) as f32;
+            }
+            s2
+        }
+        _ => return samples.to_vec(),
+    };
+    blend_spectral_10ms(samples, &wet, sample_rate)
 }
 
 /// Port of `plug-ins/crossfadetracks.ny`: fades `top` out and `bottom` in over their shared span.
@@ -391,15 +480,16 @@ pub fn crossfade_tracks(top: &mut [f32], bottom: &mut [f32], constant_power: boo
     if n < 2 {
         return;
     }
+    let nf = n as f64;
     for i in 0..n {
-        let t = (i as f64) / ((n - 1) as f64);
+        let t = (i as f64) / nf;
         let (g_out, g_in) = if constant_power {
-            ((t * PI * 0.5).cos() as f32, (t * PI * 0.5).sin() as f32)
+            ((t * PI * 0.5).cos(), (t * PI * 0.5).sin())
         } else {
-            ((1.0 - t) as f32, t as f32)
+            (1.0 - t, t)
         };
-        top[i] *= g_out;
-        bottom[i] *= g_in;
+        top[i] = (f64::from(top[i]) * g_out) as f32;
+        bottom[i] = (f64::from(bottom[i]) * g_in) as f32;
     }
 }
 

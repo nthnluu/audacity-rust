@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use audacity_effects::{
     adjustable_fade, amplify, analyze_beat_finder, analyze_label_sounds, apply_reverb_mono,
     auto_duck, bass_and_treble, butterworth_filter, capture_noise_profile, change_pitch,
-    change_speed, change_tempo, click_removal, clip_fix, compressor, crossfade_clips,
+    change_speed, change_tempo, click_removal, clip_fix, compressor, crossfade_clips_vec,
     crossfade_tracks, delay, distortion, echo, fade_in, fade_out, filter_curve_eq, find_clipping,
     generate_chirp, generate_dtmf, generate_noise, generate_pluck, generate_rhythm_track,
     generate_risset_drum, generate_silence, generate_tone, graphic_eq, invert, legacy_compressor,
@@ -1232,7 +1232,8 @@ impl ProjectSession {
             }
             Command::CrossfadeClips => {
                 self.mutate_tracks_in_selection(|ch, s0, s1, _| {
-                    crossfade_clips(&mut ch[s0..s1]);
+                    let blended = crossfade_clips_vec(&ch[s0..s1]);
+                    ch.splice(s0..s1, blended);
                 });
                 self.push_undo("Crossfade Clips");
                 Ok("Applied Crossfade Clips".into())
@@ -2261,6 +2262,43 @@ impl ProjectSession {
             },
             "LegacyLimiter" => Command::LegacyLimiterHardClip {
                 thresh_db: parsed.get_f64("ThresholdDb", -3.0),
+            },
+            "CrossfadeClips" => Command::CrossfadeClips,
+            "CrossfadeTracks" => Command::CrossfadeTracks {
+                constant_power: !parsed
+                    .get_str("TYPE", "ConstantGain")
+                    .eq_ignore_ascii_case("ConstantGain"),
+            },
+            "SpectralEditMulti" => Command::SpectralEditMulti {
+                f_low: parsed.params.get("Low").and_then(|s| s.parse::<f64>().ok()),
+                f_high: parsed
+                    .params
+                    .get("High")
+                    .and_then(|s| s.parse::<f64>().ok()),
+            },
+            "SpectralEditParametricEQ" => Command::SpectralEditParametricEq {
+                f_low: parsed.get_f64("Low", 500.0),
+                f_high: parsed.get_f64("High", 2000.0),
+                gain_db: parsed.get_f64("Gain", -6.0),
+            },
+            "SpectralEditShelves" => Command::SpectralEditShelves {
+                f_low: parsed.params.get("Low").and_then(|s| s.parse::<f64>().ok()),
+                f_high: parsed
+                    .params
+                    .get("High")
+                    .and_then(|s| s.parse::<f64>().ok()),
+                gain_db: parsed.get_f64("Gain", -6.0),
+            },
+            "LegacyCompressor" => Command::LegacyCompressor {
+                params: LegacyCompressorParams {
+                    threshold_db: parsed.get_f64("Threshold", -12.0),
+                    noise_floor_db: parsed.get_f64("NoiseFloor", -40.0),
+                    ratio: parsed.get_f64("Ratio", 2.0),
+                    attack_sec: parsed.get_f64("AttackTime", 0.2),
+                    release_sec: parsed.get_f64("ReleaseTime", 1.0),
+                    normalize_0db: parsed.get_bool("Normalize", true),
+                    use_peak: parsed.get_bool("UsePeak", false),
+                },
             },
             "Repair" => Command::Repair,
             "StudioFadeOut" => Command::StudioFadeOut,

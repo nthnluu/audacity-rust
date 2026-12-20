@@ -99,6 +99,8 @@ VERIFIED_EFFECTS = {
     "Repair.cpp": "crates/audacity-effects/src/stage2.rs",
     "ChangeSpeedBase.cpp": "crates/audacity-effects/src/stage2.rs",
     "StereoToMono.cpp": "crates/audacity-commands/src/session.rs",
+    "AutoDuckBase.cpp": "crates/audacity-effects/src/stage3.rs",
+    "LegacyCompressorBase.cpp": "crates/audacity-effects/src/stage4.rs",
 }
 
 SHIM_EFFECTS = {
@@ -115,8 +117,6 @@ SHIM_EFFECTS = {
     "PaulstretchBase.cpp": "crates/audacity-effects/src/stage3.rs",
     "ChangePitchBase.cpp": "crates/audacity-effects/src/stage3.rs",
     "ChangeTempoBase.cpp": "crates/audacity-effects/src/stage3.rs",
-    "AutoDuckBase.cpp": "crates/audacity-effects/src/stage3.rs",
-    "LegacyCompressorBase.cpp": "crates/audacity-effects/src/stage4.rs",
     "TimeScaleBase.cpp": "crates/audacity-effects/src/stage4.rs",
     "SBSMSBase.cpp": "crates/audacity-effects/src/stage4.rs",
     "SoundTouchBase.cpp": "crates/audacity-effects/src/stage3.rs",
@@ -132,12 +132,16 @@ VERIFIED_NY_EFFECTS = {
     "adjustable-fade.ny": "crates/audacity-effects/src/stage3.rs",
     "delay.ny": "crates/audacity-effects/src/stage3.rs",
     "legacy-limiter.ny": "crates/audacity-effects/src/dynamics.rs",
+    "clipfix.ny": "crates/audacity-effects/src/stage3.rs",
+    "crossfadeclips.ny": "crates/audacity-effects/src/stage3.rs",
+    "crossfadetracks.ny": "crates/audacity-effects/src/stage4.rs",
+    "SpectralEditMulti.ny": "crates/audacity-effects/src/stage4.rs",
+    "SpectralEditParametricEQ.ny": "crates/audacity-effects/src/stage4.rs",
+    "SpectralEditShelves.ny": "crates/audacity-effects/src/stage4.rs",
 }
 
 SHIM_NY_EFFECTS = {
     "noisegate.ny": "crates/audacity-effects/src/stage2.rs",
-    "crossfadeclips.ny": "crates/audacity-effects/src/stage3.rs",
-    "clipfix.ny": "crates/audacity-effects/src/stage3.rs",
     "vocoder.ny": "crates/audacity-effects/src/stage3.rs",
     "pluck.ny": "crates/audacity-effects/src/stage3.rs",
     "rhythmtrack.ny": "crates/audacity-effects/src/stage3.rs",
@@ -146,11 +150,7 @@ SHIM_NY_EFFECTS = {
     "label-sounds.ny": "crates/audacity-effects/src/stage3.rs",
     "rms.ny": "crates/audacity-effects/src/stage3.rs",
     "equalabel.ny": "crates/audacity-commands/src/session.rs",
-    "SpectralEditMulti.ny": "crates/audacity-effects/src/stage4.rs",
-    "SpectralEditParametricEQ.ny": "crates/audacity-effects/src/stage4.rs",
-    "SpectralEditShelves.ny": "crates/audacity-effects/src/stage4.rs",
     "spectral-delete.ny": "crates/audacity-effects/src/stage4.rs",
-    "crossfadetracks.ny": "crates/audacity-effects/src/stage4.rs",
     "sample-data-export.ny": "crates/audacity-effects/src/stage4.rs",
     "sample-data-import.ny": "crates/audacity-effects/src/stage4.rs",
 }

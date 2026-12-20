@@ -190,7 +190,7 @@
       "oracle_bin": "oracle/build/oracle_audacity_io",
       "rust_oracle_bin": "audacity-io-oracle",
       "max_attempts": 8,
-      "attempts": 5,
+      "attempts": 6,
       "oracle_kind": "real_audacity_app"
     },
     {
@@ -215,7 +215,7 @@
       "oracle_bin": "oracle/build/oracle_audacity_effects",
       "rust_oracle_bin": "audacity-effects-oracle",
       "max_attempts": 10,
-      "attempts": 6,
+      "attempts": 7,
       "oracle_kind": "real_audacity_app"
     },
     {
@@ -280,7 +280,7 @@
       "oracle_bin": null,
       "rust_oracle_bin": "audacity-rs",
       "max_attempts": 10,
-      "attempts": 6,
+      "attempts": 7,
       "oracle_kind": "real_audacity_app"
     }
   ]

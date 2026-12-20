@@ -31,9 +31,9 @@ pub use stage2::{
 pub use stage3::{
     adjustable_fade, analyze_beat_finder, analyze_label_sounds, analyze_measure_rms, auto_duck,
     capture_noise_profile, change_pitch, change_tempo, click_removal, clip_fix, crossfade_clips,
-    delay, filter_curve_eq, generate_pluck, generate_rhythm_track, generate_risset_drum,
-    graphic_eq, noise_reduction, paulstretch, vocoder, AutoDuckParams, DelayParams, DelayType,
-    NoiseProfile, NoiseReductionParams, GRAPHIC_EQ_BANDS_HZ,
+    crossfade_clips_vec, delay, filter_curve_eq, generate_pluck, generate_rhythm_track,
+    generate_risset_drum, graphic_eq, noise_reduction, paulstretch, vocoder, AutoDuckParams,
+    DelayParams, DelayType, NoiseProfile, NoiseReductionParams, GRAPHIC_EQ_BANDS_HZ,
 };
 pub use stage4::{
     crossfade_tracks, detect_tempo_bpm, legacy_compressor, sample_data_export_text,
@@ -100,14 +100,14 @@ mod tests {
         let delayed = delay(&tone, sr, &DelayParams::default());
         assert!(delayed.len() > tone.len());
 
-        // Auto Duck lowers target when control exceeds threshold
-        let mut bg = vec![0.5_f32; 44_100];
-        let mut fg = vec![0.0_f32; 44_100];
-        for s in fg.iter_mut().take(30_000).skip(10_000) {
+        // Auto Duck lowers target when control exceeds threshold (duration > outer_fade_down + outer_fade_up)
+        let mut bg = vec![0.5_f32; 88_200];
+        let mut fg = vec![0.0_f32; 88_200];
+        for s in fg.iter_mut().take(65_000).skip(25_000) {
             *s = 0.6;
         }
         auto_duck(&mut bg, &fg, sr, &AutoDuckParams::default());
-        assert!(bg[20_000].abs() < 0.3);
+        assert!(bg[44_100].abs() < 0.3);
 
         // Generators & Analyzers
         let pluck = generate_pluck(60, true, 0.5, sr);
