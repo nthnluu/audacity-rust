@@ -1,0 +1,20 @@
+[package]
+name = "audacity-effects"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Audacity 3.7.9 built-in audio effects and generators: Reverb (libSoX/Freeverb), Amplify, Normalize, Loudness Normalization, Fade In/Out, Invert, Reverse, Repeat, Echo, Compressor, Limiter, Biquad Filters, Truncate Silence, and Tone/Chirp/Noise Generators."
+
+[dependencies]
+audacity-math = { path = "../audacity-math" }
+serde_json = { workspace = true, optional = true }
+
+[[bin]]
+name = "audacity-effects-oracle"
+path = "src/bin/audacity_effects_oracle.rs"
+required-features = ["oracle-bin"]
+
+[features]
+default = ["oracle-bin"]
+oracle-bin = ["dep:serde_json"]
