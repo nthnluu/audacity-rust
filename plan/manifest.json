@@ -221,7 +221,7 @@
         "audacity-io",
         "audacity-effects"
       ],
-      "status": "in_progress",
+      "status": "verified",
       "crate_path": "crates/audacity-commands",
       "cpp_sources": [
         "reference/audacity/modules/scripting/mod-script-pipe/ScripterCallback.cpp",
@@ -230,7 +230,7 @@
       "oracle_bin": "oracle/build/oracle_audacity_commands",
       "rust_oracle_bin": "audacity-commands-oracle",
       "max_attempts": 8,
-      "attempts": 0
+      "attempts": 3
     },
     {
       "id": "audacity-paint",

@@ -53,6 +53,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
+name = "audacity-commands"
+version = "0.1.0"
+dependencies = [
+ "audacity-effects",
+ "audacity-formats",
+ "audacity-geometry",
+ "audacity-io",
+ "audacity-mixer",
+ "audacity-project",
+ "audacity-tracks",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "audacity-effects"
 version = "0.1.0"
 dependencies = [

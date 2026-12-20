@@ -1,0 +1,871 @@
+//! Stateful audio editing session driven by a unified typed `Command` bus and Audacity macro parser.
+
+use std::path::PathBuf;
+
+use audacity_effects::{
+    amplify, apply_reverb_mono, butterworth_filter, compressor, echo, fade_in, fade_out,
+    generate_chirp, generate_noise, generate_silence, generate_tone, invert, limiter,
+    loudness_normalize, normalize, repeat, reverse, truncate_silence, CompressorParams, NoiseKind,
+    ReverbParams, Waveform,
+};
+use audacity_formats::Tags;
+use audacity_geometry::SelectedRegion;
+use audacity_io::{export_wav_file, import_audio_file, WavFormat};
+use audacity_mixer::{mix_and_render, mix_tracks_stereo};
+use audacity_project::UndoManager;
+use audacity_tracks::{Label, LabelTrack, WaveClip, WaveTrack};
+
+use crate::aup3_io::{load_session_aup3, save_session_aup3};
+use crate::parser::{parse_macro_line, parse_macro_script, ParsedMacroLine};
+
+/// Serializable undo snapshot of an open audio project.
+#[derive(Debug, Clone)]
+pub struct ProjectSnapshot {
+    pub tracks: Vec<WaveTrack>,
+    pub labels: LabelTrack,
+    pub selection: SelectedRegion,
+    pub tags: Tags,
+}
+
+/// Typed command bus shared by the GUI, CLI, and macro script runner.
+#[derive(Debug, Clone)]
+pub enum Command {
+    NewMonoTrack {
+        name: Option<String>,
+    },
+    NewStereoTrack {
+        name: Option<String>,
+    },
+    RemoveTracks,
+    RemoveTrack {
+        index: usize,
+    },
+    SetTrack {
+        track: Option<usize>,
+        name: Option<String>,
+        mute: Option<bool>,
+        solo: Option<bool>,
+        gain: Option<f32>,
+        pan: Option<f32>,
+    },
+    SelectTime {
+        start: f64,
+        end: f64,
+    },
+    SelectAll,
+    SelectNone,
+    Tone {
+        waveform: Waveform,
+        frequency: f64,
+        amplitude: f64,
+        duration: f64,
+    },
+    Chirp {
+        start_freq: f64,
+        end_freq: f64,
+        start_amp: f64,
+        end_amp: f64,
+        duration: f64,
+    },
+    Noise {
+        kind: NoiseKind,
+        amplitude: f32,
+        duration: f64,
+        seed: u64,
+    },
+    Silence {
+        duration: f64,
+    },
+    Amplify {
+        db: f64,
+    },
+    Normalize {
+        peak_db: f64,
+        remove_dc: bool,
+    },
+    LoudnessNormalize {
+        target_lufs: f64,
+    },
+    FadeIn,
+    FadeOut,
+    Invert,
+    Reverse,
+    Repeat {
+        count: usize,
+    },
+    Echo {
+        delay_sec: f64,
+        decay: f32,
+    },
+    Compressor {
+        params: CompressorParams,
+    },
+    Limiter {
+        limit_db: f64,
+    },
+    Reverb {
+        params: ReverbParams,
+    },
+    HighPass {
+        cutoff_hz: f64,
+        order: usize,
+    },
+    LowPass {
+        cutoff_hz: f64,
+        order: usize,
+    },
+    TruncateSilence {
+        threshold_db: f64,
+        min_duration_sec: f64,
+        truncate_to_sec: f64,
+    },
+    Split,
+    Join,
+    SilenceAudio,
+    Delete,
+    Trim,
+    Copy,
+    Cut,
+    Paste,
+    AddLabel {
+        start: f64,
+        end: f64,
+        text: String,
+    },
+    MixAndRender,
+    Undo,
+    Redo,
+    ImportAudio {
+        path: PathBuf,
+    },
+    ExportWav {
+        path: PathBuf,
+        format: WavFormat,
+    },
+    SaveAup3 {
+        path: PathBuf,
+    },
+    LoadAup3 {
+        path: PathBuf,
+    },
+}
+
+/// Complete mutable project session with tracks, labels, selection, clipboard, and Undo/Redo history.
+#[derive(Debug, Clone)]
+pub struct ProjectSession {
+    pub sample_rate: f64,
+    pub tracks: Vec<WaveTrack>,
+    pub labels: LabelTrack,
+    pub selection: SelectedRegion,
+    pub tags: Tags,
+    pub clipboard: Vec<Vec<f32>>,
+    pub undo: UndoManager<ProjectSnapshot>,
+}
+
+impl Default for ProjectSession {
+    fn default() -> Self {
+        Self::new(44_100.0)
+    }
+}
+
+impl ProjectSession {
+    pub fn new(sample_rate: f64) -> Self {
+        let mut session = Self {
+            sample_rate,
+            tracks: Vec::new(),
+            labels: LabelTrack::new("Labels"),
+            selection: SelectedRegion::default(),
+            tags: Tags::new(),
+            clipboard: Vec::new(),
+            undo: UndoManager::new(),
+        };
+        let init = session.snapshot();
+        session.undo.push_state(init, "New Project", "New", false);
+        session.undo.mark_saved();
+        session
+    }
+
+    pub fn snapshot(&self) -> ProjectSnapshot {
+        ProjectSnapshot {
+            tracks: self.tracks.clone(),
+            labels: self.labels.clone(),
+            selection: self.selection,
+            tags: self.tags.clone(),
+        }
+    }
+
+    fn restore(&mut self, snap: ProjectSnapshot) {
+        self.tracks = snap.tracks;
+        self.labels = snap.labels;
+        self.selection = snap.selection;
+        self.tags = snap.tags;
+    }
+
+    fn push_undo(&mut self, desc: &str) {
+        let snap = self.snapshot();
+        self.undo.push_state(snap, desc, desc, false);
+    }
+
+    fn ensure_track(&mut self) {
+        if self.tracks.is_empty() {
+            let name = format!("Audio {}", self.tracks.len() + 1);
+            self.tracks.push(WaveTrack::new(name, self.sample_rate, 1));
+        }
+    }
+
+    /// Total duration across all tracks in seconds.
+    pub fn duration_sec(&self) -> f64 {
+        self.tracks
+            .iter()
+            .map(WaveTrack::total_duration)
+            .fold(0.0_f64, f64::max)
+    }
+
+    /// Mixes all audible tracks into stereo `(left, right)` at `self.sample_rate`.
+    pub fn mix_stereo(&self) -> (Vec<f32>, Vec<f32>) {
+        mix_tracks_stereo(&self.tracks, self.sample_rate)
+    }
+
+    fn selection_sample_range(&self, len: usize, sr: f64) -> (usize, usize) {
+        if self.selection.is_point() {
+            return (0, len);
+        }
+        let s0 = (self.selection.t0() * sr).round().max(0.0) as usize;
+        let s1 = (self.selection.t1() * sr).round().max(0.0) as usize;
+        let s0 = s0.min(len);
+        let s1 = s1.min(len).max(s0);
+        (s0, s1)
+    }
+
+    fn mutate_tracks_in_selection<F>(&mut self, mut f: F)
+    where
+        F: FnMut(&mut Vec<f32>, usize, usize, f64),
+    {
+        for idx in 0..self.tracks.len() {
+            let sr = self.tracks[idx].sample_rate;
+            let mut flat = self.tracks[idx].render_flat();
+            for ch in &mut flat {
+                let (s0, s1) = self.selection_sample_range(ch.len(), sr);
+                f(ch, s0, s1, sr);
+            }
+            let name = self.tracks[idx].name.clone();
+            self.tracks[idx].clips.clear();
+            if flat.first().map_or(0, Vec::len) > 0 {
+                self.tracks[idx].clips.push(WaveClip::new(name, sr, flat));
+            }
+        }
+    }
+
+    /// Executes a typed `Command` and returns a human-readable status message.
+    pub fn execute(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
+            Command::NewMonoTrack { name } => {
+                let n = name.unwrap_or_else(|| format!("Audio {}", self.tracks.len() + 1));
+                self.tracks
+                    .push(WaveTrack::new(n.clone(), self.sample_rate, 1));
+                self.push_undo("New Mono Track");
+                Ok(format!("Created mono track '{n}'"))
+            }
+            Command::NewStereoTrack { name } => {
+                let n = name.unwrap_or_else(|| format!("Stereo {}", self.tracks.len() + 1));
+                self.tracks
+                    .push(WaveTrack::new(n.clone(), self.sample_rate, 2));
+                self.push_undo("New Stereo Track");
+                Ok(format!("Created stereo track '{n}'"))
+            }
+            Command::RemoveTracks => {
+                self.tracks.clear();
+                self.push_undo("Remove Tracks");
+                Ok("Removed all tracks".into())
+            }
+            Command::RemoveTrack { index } => {
+                if index < self.tracks.len() {
+                    let removed = self.tracks.remove(index);
+                    self.push_undo("Remove Track");
+                    Ok(format!("Removed track '{}'", removed.name))
+                } else {
+                    Err(format!("Track index {index} out of range"))
+                }
+            }
+            Command::SetTrack {
+                track,
+                name,
+                mute,
+                solo,
+                gain,
+                pan,
+            } => {
+                if self.tracks.is_empty() {
+                    return Ok("No tracks to update".into());
+                }
+                let idx = track.unwrap_or(self.tracks.len() - 1);
+                if idx < self.tracks.len() {
+                    let t = &mut self.tracks[idx];
+                    if let Some(n) = name {
+                        t.name = n;
+                    }
+                    if let Some(m) = mute {
+                        t.muted = m;
+                    }
+                    if let Some(s) = solo {
+                        t.solo = s;
+                    }
+                    if let Some(g) = gain {
+                        t.gain = g;
+                    }
+                    if let Some(p) = pan {
+                        t.pan = p;
+                    }
+                    self.push_undo("Set Track");
+                    Ok(format!("Updated track {idx}"))
+                } else {
+                    Err(format!("Track index {idx} out of range"))
+                }
+            }
+            Command::SelectTime { start, end } => {
+                let mut s0 = start;
+                let mut s1 = end;
+                if s1 < s0 {
+                    std::mem::swap(&mut s0, &mut s1);
+                }
+                s0 = s0.max(0.0);
+                s1 = s1.max(s0);
+                self.selection = SelectedRegion::new(s0, s1);
+                Ok(format!("Selected [{s0:.4}s, {s1:.4}s]"))
+            }
+            Command::SelectAll => {
+                let dur = self.duration_sec();
+                self.selection = SelectedRegion::new(0.0, dur);
+                Ok(format!("Selected all [0.0000s, {dur:.4}s]"))
+            }
+            Command::SelectNone => {
+                self.selection = SelectedRegion::default();
+                Ok("Cleared selection".into())
+            }
+            Command::Tone {
+                waveform,
+                frequency,
+                amplitude,
+                duration,
+            } => {
+                self.ensure_track();
+                let n = (duration * self.sample_rate).round().max(0.0) as usize;
+                let samples = generate_tone(waveform, frequency, amplitude, self.sample_rate, n);
+                let track = self.tracks.last_mut().expect("ensured track");
+                let channels = vec![samples; track.num_channels.max(1)];
+                track.clips.clear();
+                track.clips.push(WaveClip::new(
+                    track.name.clone(),
+                    self.sample_rate,
+                    channels,
+                ));
+                self.push_undo("Generate Tone");
+                Ok(format!("Generated {frequency:.1} Hz tone ({n} samples)"))
+            }
+            Command::Chirp {
+                start_freq,
+                end_freq,
+                start_amp,
+                end_amp,
+                duration,
+            } => {
+                self.ensure_track();
+                let n = (duration * self.sample_rate).round().max(0.0) as usize;
+                let samples = generate_chirp(
+                    start_freq,
+                    end_freq,
+                    start_amp,
+                    end_amp,
+                    self.sample_rate,
+                    n,
+                );
+                let track = self.tracks.last_mut().expect("ensured track");
+                let channels = vec![samples; track.num_channels.max(1)];
+                track.clips.clear();
+                track.clips.push(WaveClip::new(
+                    track.name.clone(),
+                    self.sample_rate,
+                    channels,
+                ));
+                self.push_undo("Generate Chirp");
+                Ok(format!("Generated chirp {start_freq:.1}->{end_freq:.1} Hz"))
+            }
+            Command::Noise {
+                kind,
+                amplitude,
+                duration,
+                seed,
+            } => {
+                self.ensure_track();
+                let n = (duration * self.sample_rate).round().max(0.0) as usize;
+                let samples = generate_noise(kind, amplitude, n, seed);
+                let track = self.tracks.last_mut().expect("ensured track");
+                let channels = vec![samples; track.num_channels.max(1)];
+                track.clips.clear();
+                track.clips.push(WaveClip::new(
+                    track.name.clone(),
+                    self.sample_rate,
+                    channels,
+                ));
+                self.push_undo("Generate Noise");
+                Ok(format!("Generated {kind:?} noise ({n} samples)"))
+            }
+            Command::Silence { duration } => {
+                self.ensure_track();
+                let n = (duration * self.sample_rate).round().max(0.0) as usize;
+                let samples = generate_silence(n);
+                let track = self.tracks.last_mut().expect("ensured track");
+                let channels = vec![samples; track.num_channels.max(1)];
+                track.clips.clear();
+                track.clips.push(WaveClip::new(
+                    track.name.clone(),
+                    self.sample_rate,
+                    channels,
+                ));
+                self.push_undo("Generate Silence");
+                Ok(format!("Generated {n} samples of silence"))
+            }
+            Command::Amplify { db } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| amplify(&mut ch[s0..s1], db));
+                self.push_undo("Amplify");
+                Ok(format!("Amplified by {db:.2} dB"))
+            }
+            Command::Normalize { peak_db, remove_dc } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    normalize(&mut ch[s0..s1], peak_db, remove_dc);
+                });
+                self.push_undo("Normalize");
+                Ok(format!("Normalized to {peak_db:.2} dB"))
+            }
+            Command::LoudnessNormalize { target_lufs } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let mut slice = vec![ch[s0..s1].to_vec()];
+                    loudness_normalize(&mut slice, sr, target_lufs);
+                    ch[s0..s1].copy_from_slice(&slice[0]);
+                });
+                self.push_undo("Loudness Normalize");
+                Ok(format!("Loudness normalized to {target_lufs:.1} LUFS"))
+            }
+            Command::FadeIn => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| fade_in(&mut ch[s0..s1]));
+                self.push_undo("Fade In");
+                Ok("Applied Fade In".into())
+            }
+            Command::FadeOut => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| fade_out(&mut ch[s0..s1]));
+                self.push_undo("Fade Out");
+                Ok("Applied Fade Out".into())
+            }
+            Command::Invert => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| invert(&mut ch[s0..s1]));
+                self.push_undo("Invert");
+                Ok("Inverted polarity".into())
+            }
+            Command::Reverse => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| reverse(&mut ch[s0..s1]));
+                self.push_undo("Reverse");
+                Ok("Reversed selection".into())
+            }
+            Command::Repeat { count } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    let rep = repeat(&ch[s0..s1], count);
+                    ch.splice(s0..s1, rep);
+                });
+                self.push_undo("Repeat");
+                Ok(format!("Repeated selection {count} times"))
+            }
+            Command::Echo { delay_sec, decay } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let processed = echo(&ch[s0..s1], sr, delay_sec, decay);
+                    ch[s0..s1].copy_from_slice(&processed);
+                });
+                self.push_undo("Echo");
+                Ok(format!("Applied Echo (delay={delay_sec}s, decay={decay})"))
+            }
+            Command::Compressor { params } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let processed = compressor(&ch[s0..s1], sr, &params);
+                    ch[s0..s1].copy_from_slice(&processed);
+                });
+                self.push_undo("Compressor");
+                Ok("Applied Compressor".into())
+            }
+            Command::Limiter { limit_db } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let processed = limiter(&ch[s0..s1], sr, limit_db);
+                    ch[s0..s1].copy_from_slice(&processed);
+                });
+                self.push_undo("Limiter");
+                Ok(format!("Applied Limiter ({limit_db:.1} dB)"))
+            }
+            Command::Reverb { params } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let processed = apply_reverb_mono(&ch[s0..s1], sr, &params);
+                    ch[s0..s1].copy_from_slice(&processed);
+                });
+                self.push_undo("Reverb");
+                Ok("Applied Reverb".into())
+            }
+            Command::HighPass { cutoff_hz, order } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let processed = butterworth_filter(&ch[s0..s1], sr, cutoff_hz, order, true);
+                    ch[s0..s1].copy_from_slice(&processed);
+                });
+                self.push_undo("High-Pass Filter");
+                Ok(format!("Applied High-Pass Filter ({cutoff_hz:.1} Hz)"))
+            }
+            Command::LowPass { cutoff_hz, order } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let processed = butterworth_filter(&ch[s0..s1], sr, cutoff_hz, order, false);
+                    ch[s0..s1].copy_from_slice(&processed);
+                });
+                self.push_undo("Low-Pass Filter");
+                Ok(format!("Applied Low-Pass Filter ({cutoff_hz:.1} Hz)"))
+            }
+            Command::TruncateSilence {
+                threshold_db,
+                min_duration_sec,
+                truncate_to_sec,
+            } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let truncated = truncate_silence(
+                        &ch[s0..s1],
+                        sr,
+                        threshold_db,
+                        min_duration_sec,
+                        truncate_to_sec,
+                    );
+                    ch.splice(s0..s1, truncated);
+                });
+                self.push_undo("Truncate Silence");
+                Ok("Truncated silence".into())
+            }
+            Command::Split => {
+                let t0 = self.selection.t0();
+                let t1 = self.selection.t1();
+                for track in &mut self.tracks {
+                    track.split_at(t0);
+                    if t1 > t0 {
+                        track.split_at(t1);
+                    }
+                }
+                self.push_undo("Split");
+                Ok("Split clips at selection".into())
+            }
+            Command::Join => {
+                for track in &mut self.tracks {
+                    track.join();
+                }
+                self.push_undo("Join");
+                Ok("Joined clips".into())
+            }
+            Command::SilenceAudio => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    ch[s0..s1].fill(0.0);
+                });
+                self.push_undo("Silence Audio");
+                Ok("Silenced selection".into())
+            }
+            Command::Delete => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    ch.drain(s0..s1);
+                });
+                let t0 = self.selection.t0();
+                self.selection = SelectedRegion::new(t0, t0);
+                self.push_undo("Delete");
+                Ok("Deleted selection".into())
+            }
+            Command::Trim => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    let kept = ch[s0..s1].to_vec();
+                    *ch = kept;
+                });
+                let dur = self.selection.duration();
+                self.selection = SelectedRegion::new(0.0, dur);
+                self.push_undo("Trim");
+                Ok("Trimmed to selection".into())
+            }
+            Command::Copy => {
+                if let Some(track) = self.tracks.last() {
+                    let sr = track.sample_rate;
+                    let flat = track.render_flat();
+                    self.clipboard = flat
+                        .into_iter()
+                        .map(|ch| {
+                            let (s0, s1) = self.selection_sample_range(ch.len(), sr);
+                            ch[s0..s1].to_vec()
+                        })
+                        .collect();
+                }
+                Ok("Copied selection".into())
+            }
+            Command::Cut => {
+                if let Some(idx) = self.tracks.len().checked_sub(1) {
+                    let sr = self.tracks[idx].sample_rate;
+                    let mut flat = self.tracks[idx].render_flat();
+                    self.clipboard.clear();
+                    for ch in &mut flat {
+                        let (s0, s1) = self.selection_sample_range(ch.len(), sr);
+                        self.clipboard.push(ch[s0..s1].to_vec());
+                        ch.drain(s0..s1);
+                    }
+                    let name = self.tracks[idx].name.clone();
+                    self.tracks[idx].clips.clear();
+                    if flat.first().map_or(0, Vec::len) > 0 {
+                        self.tracks[idx].clips.push(WaveClip::new(name, sr, flat));
+                    }
+                    let t0 = self.selection.t0();
+                    self.selection = SelectedRegion::new(t0, t0);
+                    self.push_undo("Cut");
+                }
+                Ok("Cut selection".into())
+            }
+            Command::Paste => {
+                if !self.tracks.is_empty() && !self.clipboard.is_empty() {
+                    let idx = self.tracks.len() - 1;
+                    let sr = self.tracks[idx].sample_rate;
+                    let mut flat = self.tracks[idx].render_flat();
+                    let pos = (self.selection.t0() * sr).round().max(0.0) as usize;
+                    for (c, ch) in flat.iter_mut().enumerate() {
+                        let src = &self.clipboard[c.min(self.clipboard.len() - 1)];
+                        let p = pos.min(ch.len());
+                        ch.splice(p..p, src.iter().copied());
+                    }
+                    let name = self.tracks[idx].name.clone();
+                    self.tracks[idx].clips.clear();
+                    if flat.first().map_or(0, Vec::len) > 0 {
+                        self.tracks[idx].clips.push(WaveClip::new(name, sr, flat));
+                    }
+                    self.push_undo("Paste");
+                }
+                Ok("Pasted clipboard".into())
+            }
+            Command::AddLabel { start, end, text } => {
+                let mut s0 = start;
+                let mut s1 = end;
+                if s1 < s0 {
+                    std::mem::swap(&mut s0, &mut s1);
+                }
+                self.labels.labels.push(Label::new(s0, s1, text.clone()));
+                self.push_undo("Add Label");
+                Ok(format!("Added label '{text}'"))
+            }
+            Command::MixAndRender => {
+                let mixed = mix_and_render(&self.tracks, self.sample_rate, "Mix");
+                self.tracks.clear();
+                self.tracks.push(mixed);
+                self.push_undo("Mix and Render");
+                Ok("Mixed and rendered tracks".into())
+            }
+            Command::Undo => {
+                if let Some(snap) = self.undo.undo().cloned() {
+                    self.restore(snap);
+                    Ok("Undid last action".into())
+                } else {
+                    Ok("Nothing to undo".into())
+                }
+            }
+            Command::Redo => {
+                if let Some(snap) = self.undo.redo().cloned() {
+                    self.restore(snap);
+                    Ok("Redid action".into())
+                } else {
+                    Ok("Nothing to redo".into())
+                }
+            }
+            Command::ImportAudio { path } => {
+                let track = import_audio_file(&path)?;
+                let name = track.name.clone();
+                if self.tracks.is_empty() {
+                    self.sample_rate = track.sample_rate;
+                }
+                self.tracks.push(track);
+                self.push_undo("Import Audio");
+                Ok(format!("Imported '{name}'"))
+            }
+            Command::ExportWav { path, format } => {
+                let (l, r) = self.mix_stereo();
+                export_wav_file(&path, &[l, r], self.sample_rate.round() as u32, format)
+                    .map_err(|e| format!("export WAV failed: {e}"))?;
+                Ok(format!("Exported WAV to {}", path.display()))
+            }
+            Command::SaveAup3 { path } => {
+                save_session_aup3(
+                    &path,
+                    self.sample_rate,
+                    &self.tracks,
+                    &self.labels,
+                    &self.tags,
+                )?;
+                self.undo.mark_saved();
+                Ok(format!("Saved .aup3 project to {}", path.display()))
+            }
+            Command::LoadAup3 { path } => {
+                let loaded = load_session_aup3(&path)?;
+                self.sample_rate = loaded.sample_rate;
+                self.tracks = loaded.tracks;
+                self.labels = loaded.labels;
+                self.tags = loaded.tags;
+                self.selection = SelectedRegion::default();
+                self.undo = UndoManager::new();
+                let init = self.snapshot();
+                self.undo.push_state(init, "Load Project", "Load", false);
+                self.undo.mark_saved();
+                Ok(format!("Loaded .aup3 project from {}", path.display()))
+            }
+        }
+    }
+
+    /// Converts a parsed Audacity macro line into a `Command` and executes it.
+    pub fn execute_parsed(&mut self, parsed: &ParsedMacroLine) -> Result<String, String> {
+        if !parsed.valid {
+            return Ok(String::new());
+        }
+        let cmd = match parsed.name.as_str() {
+            "NewMonoTrack" => Command::NewMonoTrack {
+                name: parsed.params.get("Name").cloned(),
+            },
+            "NewStereoTrack" => Command::NewStereoTrack {
+                name: parsed.params.get("Name").cloned(),
+            },
+            "RemoveTracks" => Command::RemoveTracks,
+            "Tone" => {
+                let wf = match parsed.get_str("Waveform", "Sine") {
+                    "Square" => Waveform::Square,
+                    "Sawtooth" => Waveform::Sawtooth,
+                    "Triangle" => Waveform::Triangle,
+                    _ => Waveform::Sine,
+                };
+                Command::Tone {
+                    waveform: wf,
+                    frequency: parsed.get_f64("Frequency", 440.0),
+                    amplitude: parsed.get_f64("Amplitude", 0.8),
+                    duration: parsed.get_f64("Duration", 0.1),
+                }
+            }
+            "Chirp" => Command::Chirp {
+                start_freq: parsed.get_f64("StartFreq", 440.0),
+                end_freq: parsed.get_f64("EndFreq", 1320.0),
+                start_amp: parsed.get_f64("StartAmp", 0.8),
+                end_amp: parsed.get_f64("EndAmp", 0.8),
+                duration: parsed.get_f64("Duration", 0.1),
+            },
+            "Noise" => {
+                let kind = match parsed.get_str("Type", "White") {
+                    "Pink" => NoiseKind::Pink,
+                    "Brownian" => NoiseKind::Brownian,
+                    _ => NoiseKind::White,
+                };
+                Command::Noise {
+                    kind,
+                    amplitude: parsed.get_f64("Amplitude", 0.5) as f32,
+                    duration: parsed.get_f64("Duration", 0.1),
+                    seed: parsed.get_i32("Seed", 1) as u64,
+                }
+            }
+            "Silence" => Command::Silence {
+                duration: parsed.get_f64("Duration", 0.05),
+            },
+            "SelectTime" => Command::SelectTime {
+                start: parsed.get_f64("Start", 0.0),
+                end: parsed.get_f64("End", 0.0),
+            },
+            "SelectAll" => Command::SelectAll,
+            "SelectNone" => Command::SelectNone,
+            "Amplify" => Command::Amplify {
+                db: parsed.get_f64("Ratio", 0.0),
+            },
+            "Normalize" => Command::Normalize {
+                peak_db: parsed.get_f64("PeakLevel", -1.0),
+                remove_dc: parsed.get_bool("RemoveDcOffset", true),
+            },
+            "LoudnessNormalize" => Command::LoudnessNormalize {
+                target_lufs: parsed.get_f64("LUFSLevel", -23.0),
+            },
+            "FadeIn" => Command::FadeIn,
+            "FadeOut" => Command::FadeOut,
+            "Invert" => Command::Invert,
+            "Reverse" => Command::Reverse,
+            "Repeat" => Command::Repeat {
+                count: parsed.get_i32("Count", 1).max(0) as usize,
+            },
+            "Echo" => Command::Echo {
+                delay_sec: parsed.get_f64("Delay", 0.01),
+                decay: parsed.get_f64("Decay", 0.5) as f32,
+            },
+            "Split" => Command::Split,
+            "Join" => Command::Join,
+            "SilenceAudio" => Command::SilenceAudio,
+            "Delete" => Command::Delete,
+            "Trim" => Command::Trim,
+            "Copy" => Command::Copy,
+            "Cut" => Command::Cut,
+            "Paste" => Command::Paste,
+            "SetTrack" => Command::SetTrack {
+                track: parsed
+                    .params
+                    .get("Track")
+                    .and_then(|s| s.parse::<usize>().ok()),
+                name: parsed.params.get("Name").cloned(),
+                mute: parsed
+                    .params
+                    .get("Mute")
+                    .map(|_| parsed.get_bool("Mute", false)),
+                solo: parsed
+                    .params
+                    .get("Solo")
+                    .map(|_| parsed.get_bool("Solo", false)),
+                gain: parsed
+                    .params
+                    .get("Gain")
+                    .map(|_| parsed.get_f64("Gain", 1.0) as f32),
+                pan: parsed
+                    .params
+                    .get("Pan")
+                    .map(|_| parsed.get_f64("Pan", 0.0) as f32),
+            },
+            "AddLabel" => Command::AddLabel {
+                start: parsed.get_f64("Start", self.selection.t0()),
+                end: parsed.get_f64("End", self.selection.t1()),
+                text: parsed.get_str("Text", "").to_owned(),
+            },
+            "MixAndRender" => Command::MixAndRender,
+            "Undo" => Command::Undo,
+            "Redo" => Command::Redo,
+            "Import2" | "ImportAudio" => Command::ImportAudio {
+                path: PathBuf::from(parsed.get_str("Filename", "")),
+            },
+            "Export2" | "ExportWav" => Command::ExportWav {
+                path: PathBuf::from(parsed.get_str("Filename", "out.wav")),
+                format: match parsed.get_str("Format", "Float32") {
+                    "Int16" | "Pcm16" => WavFormat::Pcm16,
+                    "Int24" | "Pcm24" => WavFormat::Pcm24,
+                    _ => WavFormat::Float32,
+                },
+            },
+            "SaveProject2" | "SaveAup3" => Command::SaveAup3 {
+                path: PathBuf::from(parsed.get_str("Filename", "project.aup3")),
+            },
+            "OpenProject2" | "LoadAup3" => Command::LoadAup3 {
+                path: PathBuf::from(parsed.get_str("Filename", "project.aup3")),
+            },
+            other => return Err(format!("Unknown macro command: {other}")),
+        };
+        self.execute(cmd)
+    }
+
+    /// Parses and executes a single Audacity macro line.
+    pub fn execute_macro_line(&mut self, line: &str) -> Result<String, String> {
+        let parsed = parse_macro_line(line);
+        self.execute_parsed(&parsed)
+    }
+
+    /// Parses and executes a multi-line Audacity macro script.
+    pub fn execute_macro_script(&mut self, script: &str) -> Result<Vec<String>, String> {
+        let mut logs = Vec::new();
+        for parsed in parse_macro_script(script) {
+            logs.push(self.execute_parsed(&parsed)?);
+        }
+        Ok(logs)
+    }
+}

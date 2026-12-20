@@ -315,7 +315,7 @@ def fuzz_cases(seed: int) -> list[dict[str, Any]]:
     return cases
 
 
-def benchmark_cases() -> list[dict[str, Any]]:
+def benchmark_cases() -> list[tuple[str, list[dict[str, Any]]]]:
     lines = [
         'NewStereoTrack: Name="Lead"',
         'Tone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.5',
@@ -336,10 +336,15 @@ def benchmark_cases() -> list[dict[str, Any]]:
         "Redo:",
     ]
     return [
-        {
-            "id": "bench_macro_pipeline_22k_samples",
-            "op": "run_macro_session",
-            "category": "dsp_waveform",
-            "args": {"sample_rate": 44100.0, "lines": lines},
-        }
+        (
+            "macro_pipeline_22k_samples",
+            [
+                {
+                    "id": "bench_macro_pipeline_22k_samples",
+                    "op": "run_macro_session",
+                    "category": "dsp_waveform",
+                    "args": {"sample_rate": 44100.0, "lines": lines},
+                }
+            ],
+        )
     ]

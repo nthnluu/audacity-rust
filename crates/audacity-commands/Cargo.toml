@@ -1,0 +1,22 @@
+[package]
+name = "audacity-commands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Unified typed command bus, Audacity scripting macro parser, session undo/redo, and .aup3 project I/O"
+
+[dependencies]
+audacity-effects = { path = "../audacity-effects" }
+audacity-formats = { path = "../audacity-formats" }
+audacity-geometry = { path = "../audacity-geometry" }
+audacity-io = { path = "../audacity-io" }
+audacity-mixer = { path = "../audacity-mixer" }
+audacity-project = { path = "../audacity-project" }
+audacity-tracks = { path = "../audacity-tracks" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[[bin]]
+name = "audacity-commands-oracle"
+path = "src/bin/audacity_commands_oracle.rs"
