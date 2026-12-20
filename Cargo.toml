@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/audacity-math",
+    "crates/audacity-fft",
 ]
 
 [workspace.package]

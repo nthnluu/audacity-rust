@@ -1,0 +1,19 @@
+[package]
+name = "audacity-fft"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Real and complex FFT, window functions (and derivatives), and power/autocorrelation spectrum analysis (ported from Audacity 3.7.9 lib-fft)."
+
+[dependencies]
+serde_json = { workspace = true, optional = true }
+
+[[bin]]
+name = "audacity-fft-oracle"
+path = "src/bin/audacity_fft_oracle.rs"
+required-features = ["oracle-bin"]
+
+[features]
+default = ["oracle-bin"]
+oracle-bin = ["dep:serde_json"]

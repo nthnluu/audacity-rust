@@ -21,3 +21,8 @@ A running log of subtle C++ Audacity 3.7.9 quirks, edge cases, and compiler-depe
 
 - **Discovered during:** C++ source audit & `hid_pitch_oct_*` negative MIDI edge cases
 - **What happened:** `PitchName.cpp` computes `((int)((dMIDInote + dRound) / 12.0) - 1)`, which truncates toward zero rather than flooring for negative MIDI notes (`-1.0` maps to octave `-1` rather than `-2`). Preserving this exact integer truncation gave 100% parity across all 17 negative and half-step boundary tests.
+
+## 4. `DerivativeOfWindowFunc` Hamming Edge Zeroing (`audacity-fft`)
+
+- **Discovered during:** Auditing `FFT.cpp:597-601` for `hid_deriv_wf2_*`
+- **What happened:** In Audacity's Hamming window derivative, `in[0] *= 0.54` is immediately followed by a loop starting at `ii = 0` that multiplies `in[ii] *= -coeff1 * sin(ii * multiplier)`. Because `sin(0) == 0`, the `0.54` delta at index 0 is wiped out unless the loop starts at `1`. Preserving the exact loop bounds gave 466/466 (100%) parity across all 10 window functions, their derivatives, and both `extraSample` modes.

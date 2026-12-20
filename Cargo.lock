@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "audacity-fft"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "audacity-math"
 version = "0.1.0"
 dependencies = [

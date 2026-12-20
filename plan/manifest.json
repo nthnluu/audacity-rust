@@ -44,7 +44,7 @@
       "depends_on": [
         "audacity-math"
       ],
-      "status": "pending",
+      "status": "verified",
       "crate_path": "crates/audacity-fft",
       "cpp_sources": [
         "reference/audacity/libraries/lib-fft/RealFFTf.h",
@@ -59,7 +59,7 @@
       "oracle_bin": "oracle/build/oracle_audacity_fft",
       "rust_oracle_bin": "audacity-fft-oracle",
       "max_attempts": 8,
-      "attempts": 0
+      "attempts": 4
     },
     {
       "id": "audacity-formats",
