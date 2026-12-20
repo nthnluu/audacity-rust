@@ -7,11 +7,13 @@ use std::sync::{
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-/// Thread-safe real-time stereo audio player with live playhead position & pause/loop support.
+/// Thread-safe real-time stereo audio player with selection-bounded playback, pause & loop support.
 pub struct AudioPlayer {
     buffer: Arc<Mutex<(Vec<f32>, Vec<f32>)>>,
     sample_rate: Arc<AtomicUsize>,
     playhead: Arc<AtomicUsize>,
+    range_start: Arc<AtomicUsize>,
+    range_end: Arc<AtomicUsize>,
     playing: Arc<AtomicBool>,
     looping: Arc<AtomicBool>,
     stream: Option<cpal::Stream>,
@@ -29,6 +31,8 @@ impl AudioPlayer {
             buffer: Arc::new(Mutex::new((Vec::new(), Vec::new()))),
             sample_rate: Arc::new(AtomicUsize::new(48_000)),
             playhead: Arc::new(AtomicUsize::new(0)),
+            range_start: Arc::new(AtomicUsize::new(0)),
+            range_end: Arc::new(AtomicUsize::new(0)),
             playing: Arc::new(AtomicBool::new(false)),
             looping: Arc::new(AtomicBool::new(false)),
             stream: None,
@@ -62,14 +66,34 @@ impl AudioPlayer {
         self.playhead.store(frame, Ordering::Relaxed);
     }
 
+    /// Configures the active playback bounds `[start_sec, end_sec]` (`None` = play to end)
+    /// and positions the playhead at `start_sec`.
+    pub fn set_play_range(&self, start_sec: f64, end_sec: Option<f64>) {
+        let sr = self.sample_rate.load(Ordering::Relaxed).max(1) as f64;
+        let s0 = (start_sec.max(0.0) * sr).round() as usize;
+        let s1 = end_sec
+            .map(|e| (e.max(start_sec.max(0.0)) * sr).round() as usize)
+            .unwrap_or(0);
+        self.range_start.store(s0, Ordering::Relaxed);
+        self.range_end.store(s1, Ordering::Relaxed);
+        self.playhead.store(s0, Ordering::Relaxed);
+    }
+
     pub fn stop(&mut self) {
         self.playing.store(false, Ordering::Relaxed);
         self.stream = None;
-        self.playhead.store(0, Ordering::Relaxed);
+        let r_start = self.range_start.load(Ordering::Relaxed);
+        self.playhead.store(r_start, Ordering::Relaxed);
     }
 
     pub fn pause(&mut self) {
         self.playing.store(false, Ordering::Relaxed);
+    }
+
+    /// Plays only the specified time range `[start_sec, end_sec]` (or from `start_sec` to end if `None`).
+    pub fn play_range(&mut self, start_sec: f64, end_sec: Option<f64>) -> Result<(), String> {
+        self.set_play_range(start_sec, end_sec);
+        self.play()
     }
 
     pub fn play(&mut self) -> Result<(), String> {
@@ -91,6 +115,8 @@ impl AudioPlayer {
         let buf = Arc::clone(&self.buffer);
         let sr_atom = Arc::clone(&self.sample_rate);
         let head = Arc::clone(&self.playhead);
+        let r_start_atom = Arc::clone(&self.range_start);
+        let r_end_atom = Arc::clone(&self.range_end);
         let playing = Arc::clone(&self.playing);
         let looping = Arc::clone(&self.looping);
 
@@ -110,20 +136,36 @@ impl AudioPlayer {
                     let total = left.len().min(right.len());
                     if total == 0 {
                         data.fill(0.0);
+                        playing.store(false, Ordering::Relaxed);
                         return;
                     }
                     let src_rate = sr_atom.load(Ordering::Relaxed).max(1) as f64;
                     let step = src_rate / dev_rate;
+                    let r_start = r_start_atom.load(Ordering::Relaxed).min(total);
+                    let r_end_raw = r_end_atom.load(Ordering::Relaxed);
+                    let limit = if r_end_raw > r_start {
+                        r_end_raw.min(total)
+                    } else {
+                        total
+                    };
                     let mut pos_f = head.load(Ordering::Relaxed) as f64;
+                    if (pos_f as usize) >= limit {
+                        pos_f = r_start as f64;
+                    }
 
                     for frame in data.chunks_mut(channels) {
+                        if !playing.load(Ordering::Relaxed) {
+                            frame.fill(0.0);
+                            continue;
+                        }
                         let idx = pos_f as usize;
-                        if idx >= total {
-                            if looping.load(Ordering::Relaxed) {
-                                pos_f = 0.0;
+                        if idx >= limit {
+                            if looping.load(Ordering::Relaxed) && limit > r_start {
+                                pos_f = r_start as f64;
                             } else {
                                 frame.fill(0.0);
                                 playing.store(false, Ordering::Relaxed);
+                                pos_f = r_start as f64;
                                 continue;
                             }
                         }
