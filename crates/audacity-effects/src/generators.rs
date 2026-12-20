@@ -24,7 +24,7 @@ pub fn generate_silence(num_samples: usize) -> Vec<f32> {
     vec![0.0_f32; num_samples]
 }
 
-/// Generates a periodic waveform (`Sine`, `Square`, `Sawtooth`, `Triangle`).
+/// Generates a periodic waveform matching Audacity 3.7.9 `ToneGenBase.cpp` (`Sine`, `Square`, `Sawtooth`, `Triangle`).
 pub fn generate_tone(
     waveform: Waveform,
     freq_hz: f64,
@@ -34,9 +34,10 @@ pub fn generate_tone(
 ) -> Vec<f32> {
     let mut out = vec![0.0_f32; num_samples];
     for (i, dst) in out.iter_mut().enumerate() {
-        let phase = (freq_hz * (i as f64) / sample_rate) % 1.0;
+        let cycles = freq_hz * (i as f64) / sample_rate;
+        let phase = cycles.fract();
         let v = match waveform {
-            Waveform::Sine => (2.0 * PI * freq_hz * (i as f64) / sample_rate).sin(),
+            Waveform::Sine => (2.0 * PI * cycles).sin(),
             Waveform::Square => {
                 if phase < 0.5 {
                     1.0
@@ -44,8 +45,16 @@ pub fn generate_tone(
                     -1.0
                 }
             }
-            Waveform::Sawtooth => 2.0 * phase - 1.0,
-            Waveform::Triangle => 4.0 * (phase - 0.5).abs() - 1.0,
+            Waveform::Sawtooth => 2.0 * (cycles + 0.5).fract() - 1.0,
+            Waveform::Triangle => {
+                if phase < 0.25 {
+                    phase * 4.0
+                } else if phase > 0.75 {
+                    (phase - 1.0) * 4.0
+                } else {
+                    (0.5 - phase) * 4.0
+                }
+            }
         };
         *dst = (amplitude * v) as f32;
     }

@@ -3,10 +3,12 @@
 use std::path::PathBuf;
 
 use audacity_effects::{
-    amplify, apply_reverb_mono, butterworth_filter, compressor, echo, fade_in, fade_out,
-    generate_chirp, generate_noise, generate_silence, generate_tone, invert, limiter,
-    loudness_normalize, normalize, repeat, reverse, truncate_silence, CompressorParams, NoiseKind,
-    ReverbParams, Waveform,
+    amplify, apply_reverb_mono, bass_and_treble, butterworth_filter, change_speed, compressor,
+    distortion, echo, fade_in, fade_out, find_clipping, generate_chirp, generate_dtmf,
+    generate_noise, generate_silence, generate_tone, invert, limiter, loudness_normalize,
+    noise_gate, normalize, notch_filter, phaser, repair_selection, repeat, reverse,
+    studio_fade_out, tremolo, truncate_silence, wahwah, BassTrebleParams, CompressorParams,
+    DistortionParams, NoiseKind, PhaserParams, ReverbParams, WahwahParams, Waveform,
 };
 use audacity_formats::Tags;
 use audacity_geometry::SelectedRegion;
@@ -123,6 +125,49 @@ pub enum Command {
         threshold_db: f64,
         min_duration_sec: f64,
         truncate_to_sec: f64,
+    },
+    BassAndTreble {
+        params: BassTrebleParams,
+    },
+    Phaser {
+        params: PhaserParams,
+    },
+    Wahwah {
+        params: WahwahParams,
+    },
+    Distortion {
+        params: DistortionParams,
+    },
+    ChangeSpeed {
+        percent: f64,
+    },
+    Repair,
+    Tremolo {
+        freq_hz: f64,
+        wetness_pct: f64,
+        phase_deg: f64,
+    },
+    NoiseGate {
+        threshold_db: f64,
+        level_reduction_db: f64,
+        attack_ms: f64,
+        hold_ms: f64,
+        release_ms: f64,
+    },
+    NotchFilter {
+        freq_hz: f64,
+        q: f64,
+    },
+    StudioFadeOut,
+    DtmfTones {
+        sequence: String,
+        duration: f64,
+        duty_cycle: f64,
+        amplitude: f64,
+    },
+    FindClipping {
+        start_threshold: usize,
+        stop_threshold: usize,
     },
     Split,
     Join,
@@ -564,6 +609,164 @@ impl ProjectSession {
                 self.push_undo("Truncate Silence");
                 Ok("Truncated silence".into())
             }
+            Command::BassAndTreble { params } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let processed = bass_and_treble(&ch[s0..s1], sr, &params);
+                    ch[s0..s1].copy_from_slice(&processed);
+                });
+                self.push_undo("Bass and Treble");
+                Ok(format!(
+                    "Applied Bass ({:+.1} dB) & Treble ({:+.1} dB)",
+                    params.bass_db, params.treble_db
+                ))
+            }
+            Command::Phaser { params } => {
+                for idx in 0..self.tracks.len() {
+                    let sr = self.tracks[idx].sample_rate;
+                    let mut flat = self.tracks[idx].render_flat();
+                    for (c_idx, ch) in flat.iter_mut().enumerate() {
+                        let (s0, s1) = self.selection_sample_range(ch.len(), sr);
+                        let processed = phaser(&ch[s0..s1], sr, &params, c_idx == 1);
+                        ch[s0..s1].copy_from_slice(&processed);
+                    }
+                    let name = self.tracks[idx].name.clone();
+                    self.tracks[idx].clips.clear();
+                    if flat.first().map_or(0, Vec::len) > 0 {
+                        self.tracks[idx].clips.push(WaveClip::new(name, sr, flat));
+                    }
+                }
+                self.push_undo("Phaser");
+                Ok("Applied Phaser".into())
+            }
+            Command::Wahwah { params } => {
+                for idx in 0..self.tracks.len() {
+                    let sr = self.tracks[idx].sample_rate;
+                    let mut flat = self.tracks[idx].render_flat();
+                    for (c_idx, ch) in flat.iter_mut().enumerate() {
+                        let (s0, s1) = self.selection_sample_range(ch.len(), sr);
+                        let processed = wahwah(&ch[s0..s1], sr, &params, c_idx == 1);
+                        ch[s0..s1].copy_from_slice(&processed);
+                    }
+                    let name = self.tracks[idx].name.clone();
+                    self.tracks[idx].clips.clear();
+                    if flat.first().map_or(0, Vec::len) > 0 {
+                        self.tracks[idx].clips.push(WaveClip::new(name, sr, flat));
+                    }
+                }
+                self.push_undo("Wahwah");
+                Ok("Applied Wahwah".into())
+            }
+            Command::Distortion { params } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    let processed = distortion(&ch[s0..s1], &params);
+                    ch[s0..s1].copy_from_slice(&processed);
+                });
+                self.push_undo("Distortion");
+                Ok(format!("Applied Distortion ({:?})", params.kind))
+            }
+            Command::ChangeSpeed { percent } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    let processed = change_speed(&ch[s0..s1], percent);
+                    ch.splice(s0..s1, processed);
+                });
+                self.push_undo("Change Speed");
+                Ok(format!("Changed Speed by {percent:+.1}%"))
+            }
+            Command::Repair => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    let len = s1.saturating_sub(s0).min(128);
+                    repair_selection(ch, s0, len);
+                });
+                self.push_undo("Repair");
+                Ok("Repaired selection via LSAR interpolation".into())
+            }
+            Command::Tremolo {
+                freq_hz,
+                wetness_pct,
+                phase_deg,
+            } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let processed = tremolo(&ch[s0..s1], sr, freq_hz, wetness_pct, phase_deg);
+                    ch[s0..s1].copy_from_slice(&processed);
+                });
+                self.push_undo("Tremolo");
+                Ok(format!("Applied Tremolo ({freq_hz:.1} Hz)"))
+            }
+            Command::NoiseGate {
+                threshold_db,
+                level_reduction_db,
+                attack_ms,
+                hold_ms,
+                release_ms,
+            } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let processed = noise_gate(
+                        &ch[s0..s1],
+                        sr,
+                        threshold_db,
+                        level_reduction_db,
+                        attack_ms,
+                        hold_ms,
+                        release_ms,
+                    );
+                    ch[s0..s1].copy_from_slice(&processed);
+                });
+                self.push_undo("Noise Gate");
+                Ok(format!("Applied Noise Gate ({threshold_db:.1} dB)"))
+            }
+            Command::NotchFilter { freq_hz, q } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let processed = notch_filter(&ch[s0..s1], sr, freq_hz, q);
+                    ch[s0..s1].copy_from_slice(&processed);
+                });
+                self.push_undo("Notch Filter");
+                Ok(format!("Applied Notch Filter ({freq_hz:.1} Hz, Q={q:.1})"))
+            }
+            Command::StudioFadeOut => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| studio_fade_out(&mut ch[s0..s1]));
+                self.push_undo("Studio Fade Out");
+                Ok("Applied Studio Fade Out".into())
+            }
+            Command::DtmfTones {
+                sequence,
+                duration,
+                duty_cycle,
+                amplitude,
+            } => {
+                self.ensure_track();
+                let samples =
+                    generate_dtmf(&sequence, self.sample_rate, duration, duty_cycle, amplitude);
+                let n = samples.len();
+                let track = self.tracks.last_mut().expect("ensured track");
+                let channels = vec![samples; track.num_channels.max(1)];
+                track.clips.clear();
+                track.clips.push(WaveClip::new(
+                    track.name.clone(),
+                    self.sample_rate,
+                    channels,
+                ));
+                self.push_undo("Generate DTMF Tones");
+                Ok(format!("Generated DTMF '{sequence}' ({n} samples)"))
+            }
+            Command::FindClipping {
+                start_threshold,
+                stop_threshold,
+            } => {
+                let (l, _) = self.mix_stereo();
+                let regions = find_clipping(&l, start_threshold, stop_threshold);
+                let count = regions.len();
+                for (a, b) in regions.into_iter().take(64) {
+                    let t0 = (a as f64) / self.sample_rate;
+                    let t1 = (b as f64) / self.sample_rate;
+                    self.labels
+                        .labels
+                        .push(Label::new(t0, t1, format!("Clip ({} smp)", b - a)));
+                }
+                if count > 0 {
+                    self.push_undo("Find Clipping");
+                }
+                Ok(format!("Found {count} clipped region(s)"))
+            }
             Command::Split => {
                 let t0 = self.selection.t0();
                 let t1 = self.selection.t1();
@@ -817,6 +1020,53 @@ impl ProjectSession {
                 delay_sec: parsed.get_f64("Delay", 0.01),
                 decay: parsed.get_f64("Decay", 0.5) as f32,
             },
+            "BassAndTreble" => Command::BassAndTreble {
+                params: BassTrebleParams {
+                    bass_db: parsed.get_f64("Bass", 0.0),
+                    treble_db: parsed.get_f64("Treble", 0.0),
+                    gain_db: parsed.get_f64("Gain", 0.0),
+                },
+            },
+            "Phaser" => Command::Phaser {
+                params: PhaserParams {
+                    stages: parsed.get_i32("Stages", 2).max(2) as usize,
+                    dry_wet: parsed.get_i32("DryWet", 128),
+                    freq_hz: parsed.get_f64("Freq", 0.4),
+                    phase_deg: parsed.get_f64("Phase", 0.0),
+                    depth: parsed.get_i32("Depth", 100),
+                    feedback: parsed.get_i32("Feedback", 0),
+                    out_gain_db: parsed.get_f64("Gain", -6.0),
+                },
+            },
+            "Wahwah" => Command::Wahwah {
+                params: WahwahParams {
+                    freq_hz: parsed.get_f64("Freq", 1.5),
+                    phase_deg: parsed.get_f64("Phase", 0.0),
+                    depth_pct: parsed.get_i32("Depth", 70),
+                    resonance: parsed.get_f64("Resonance", 2.5),
+                    freq_offset_pct: parsed.get_i32("Offset", 30),
+                    out_gain_db: parsed.get_f64("Gain", -6.0),
+                },
+            },
+            "ChangeSpeed" => Command::ChangeSpeed {
+                percent: parsed.get_f64("Percentage", 0.0),
+            },
+            "Reverb" => Command::Reverb {
+                params: ReverbParams {
+                    room_scale: parsed.get_f64("RoomSize", 75.0),
+                    pre_delay_ms: parsed.get_f64("Delay", 10.0),
+                    reverberance: parsed.get_f64("Reverberance", 50.0),
+                    hf_damping: parsed.get_f64("HfDamping", 50.0),
+                    tone_low: parsed.get_f64("ToneLow", 100.0),
+                    tone_high: parsed.get_f64("ToneHigh", 100.0),
+                    wet_gain_db: parsed.get_f64("WetGain", -1.0),
+                    dry_gain_db: parsed.get_f64("DryGain", -1.0),
+                    stereo_depth: parsed.get_f64("StereoWidth", 100.0),
+                    wet_only: parsed.get_bool("WetOnly", false),
+                },
+            },
+            "Repair" => Command::Repair,
+            "StudioFadeOut" => Command::StudioFadeOut,
             "Split" => Command::Split,
             "Join" => Command::Join,
             "SilenceAudio" => Command::SilenceAudio,

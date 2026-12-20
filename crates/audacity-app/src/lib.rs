@@ -11,15 +11,22 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use audacity_commands::{Command, ProjectSession};
-use audacity_effects::{CompressorParams, NoiseKind, ReverbParams, Waveform};
+use audacity_effects::{
+    measure_contrast_rms_db, BassTrebleParams, CompressorParams, DistortionParams, NoiseKind,
+    PhaserParams, ReverbParams, WahwahParams, Waveform,
+};
+use audacity_fft::WindowFunc;
 use audacity_geometry::ZoomInfo;
-use audacity_io::{measure_peak_rms, AudioPlayer, AudioRecorder, MeterReading, WavFormat};
+use audacity_io::{
+    list_input_devices, list_output_devices, measure_peak_rms, AudioPlayer, AudioRecorder,
+    MeterReading, WavFormat,
+};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, TextureHandle, Vec2};
 
 use crate::dialogs::{show_active_dialog, ActiveDialog, DialogOutcome};
 use crate::timeline::{
-    draw_label_track, draw_time_ruler, draw_track_lane, format_timecode, TimelineEvents,
-    TrackViewMode,
+    draw_label_track, draw_live_recording_lane, draw_time_ruler, draw_track_lane, format_timecode,
+    TimelineEvents, TrackViewMode,
 };
 
 const TRACK_PANEL_WIDTH: f32 = 216.0;
@@ -171,6 +178,52 @@ impl AudacityApp {
             }
         } else {
             self.status_message = "Stopped.".into();
+        }
+    }
+
+    /// Returns the audio slice corresponding to the active selection (or full mix if point cursor).
+    fn selected_mono_samples(&self) -> Vec<f32> {
+        let (l, r) = self.session.mix_stereo();
+        let mono: Vec<f32> = l
+            .iter()
+            .zip(r.iter())
+            .map(|(&a, &b)| 0.5 * (a + b))
+            .collect();
+        if self.session.selection.is_point() || mono.is_empty() {
+            return mono;
+        }
+        let sr = self.session.sample_rate;
+        let s0 = ((self.session.selection.t0() * sr).round().max(0.0) as usize).min(mono.len());
+        let s1 = ((self.session.selection.t1() * sr).round().max(0.0) as usize)
+            .min(mono.len())
+            .max(s0);
+        if s1 > s0 {
+            mono[s0..s1].to_vec()
+        } else {
+            mono
+        }
+    }
+
+    fn snap_time(&self, t: f64) -> f64 {
+        if !self.snap_enabled || self.tempo_bpm <= 0.0 {
+            return t.max(0.0);
+        }
+        // Snap to eighth-note grid at current Tempo BPM
+        let step = 30.0 / f64::from(self.tempo_bpm);
+        ((t / step).round() * step).max(0.0)
+    }
+
+    fn open_path(&mut self, path: PathBuf) {
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if ext == "aup3" {
+            self.current_project_path = Some(path.clone());
+            self.dispatch(Command::LoadAup3 { path });
+        } else {
+            self.dispatch(Command::ImportAudio { path });
         }
     }
 
@@ -528,6 +581,16 @@ impl AudacityApp {
                     self.player.set_looping(self.looping);
                     ui.close_menu();
                 }
+                ui.separator();
+                if ui.button("Audio Setup (Devices)...").clicked() {
+                    self.active_dialog = ActiveDialog::AudioSetup {
+                        outputs: list_output_devices(),
+                        inputs: list_input_devices(),
+                        selected_output: self.player.output_device_name().map(str::to_owned),
+                        selected_input: self.recorder.input_device_name().map(str::to_owned),
+                    };
+                    ui.close_menu();
+                }
             });
 
             ui.menu_button("Tracks", |ui| {
@@ -586,6 +649,15 @@ impl AudacityApp {
                     };
                     ui.close_menu();
                 }
+                if ui.button("DTMF Tones...").clicked() {
+                    self.active_dialog = ActiveDialog::GenerateDtmf {
+                        sequence: "555-0199".into(),
+                        duration: 2.0,
+                        duty_cycle: 0.55,
+                        amplitude: 0.6,
+                    };
+                    ui.close_menu();
+                }
             });
 
             // Audacity 3.7.9 categorized Effect menu tree!
@@ -627,9 +699,26 @@ impl AudacityApp {
                         self.dispatch(Command::FadeOut);
                         ui.close_menu();
                     }
+                    if ui.button("Studio Fade Out").clicked() {
+                        self.dispatch(Command::StudioFadeOut);
+                        ui.close_menu();
+                    }
+                });
+
+                ui.menu_button("Pitch and Tempo", |ui| {
+                    if ui.button("Change Speed and Pitch...").clicked() {
+                        self.active_dialog = ActiveDialog::ChangeSpeed { percent: 0.0 };
+                        ui.close_menu();
+                    }
                 });
 
                 ui.menu_button("EQ and Filters", |ui| {
+                    if ui.button("Bass and Treble...").clicked() {
+                        self.active_dialog = ActiveDialog::BassAndTreble {
+                            params: BassTrebleParams::default(),
+                        };
+                        ui.close_menu();
+                    }
                     if ui.button("High-Pass Filter...").clicked() {
                         self.active_dialog = ActiveDialog::Filter {
                             highpass: true,
@@ -646,6 +735,30 @@ impl AudacityApp {
                         };
                         ui.close_menu();
                     }
+                    if ui.button("Notch Filter...").clicked() {
+                        self.active_dialog = ActiveDialog::NotchFilter {
+                            freq_hz: 60.0,
+                            q: 4.0,
+                        };
+                        ui.close_menu();
+                    }
+                });
+
+                ui.menu_button("Noise Removal and Repair", |ui| {
+                    if ui.button("Noise Gate...").clicked() {
+                        self.active_dialog = ActiveDialog::NoiseGate {
+                            threshold_db: -40.0,
+                            level_reduction_db: -24.0,
+                            attack_ms: 10.0,
+                            hold_ms: 50.0,
+                            release_ms: 100.0,
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Repair (up to 128 samples)").clicked() {
+                        self.dispatch(Command::Repair);
+                        ui.close_menu();
+                    }
                 });
 
                 ui.menu_button("Delay and Reverb", |ui| {
@@ -659,6 +772,35 @@ impl AudacityApp {
                     if ui.button("Reverb...").clicked() {
                         self.active_dialog = ActiveDialog::Reverb {
                             params: ReverbParams::default(),
+                        };
+                        ui.close_menu();
+                    }
+                });
+
+                ui.menu_button("Distortion and Modulation", |ui| {
+                    if ui.button("Distortion...").clicked() {
+                        self.active_dialog = ActiveDialog::Distortion {
+                            params: DistortionParams::default(),
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Phaser...").clicked() {
+                        self.active_dialog = ActiveDialog::Phaser {
+                            params: PhaserParams::default(),
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Tremolo...").clicked() {
+                        self.active_dialog = ActiveDialog::Tremolo {
+                            freq_hz: 4.0,
+                            wetness_pct: 40.0,
+                            phase_deg: 0.0,
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Wahwah...").clicked() {
+                        self.active_dialog = ActiveDialog::Wahwah {
+                            params: WahwahParams::default(),
                         };
                         ui.close_menu();
                     }
@@ -689,9 +831,33 @@ impl AudacityApp {
             });
 
             ui.menu_button("Analyze", |ui| {
-                ui.add_enabled(false, egui::Button::new("Plot Spectrum... (Stage 2)"));
-                ui.add_enabled(false, egui::Button::new("Contrast... (Stage 2)"));
-                ui.add_enabled(false, egui::Button::new("Find Clipping... (Stage 2)"));
+                if ui.button("Plot Spectrum...").clicked() {
+                    let samples = self.selected_mono_samples();
+                    self.active_dialog = ActiveDialog::PlotSpectrum {
+                        samples,
+                        sample_rate: self.session.sample_rate,
+                        fft_size: 1024,
+                        window: WindowFunc::Hann,
+                    };
+                    ui.close_menu();
+                }
+                if ui.button("Contrast (RMS dB)...").clicked() {
+                    let samples = self.selected_mono_samples();
+                    let rms_db = measure_contrast_rms_db(&samples);
+                    let duration_sec = (samples.len() as f64) / self.session.sample_rate.max(1.0);
+                    self.active_dialog = ActiveDialog::ContrastResult {
+                        rms_db,
+                        duration_sec,
+                    };
+                    ui.close_menu();
+                }
+                if ui.button("Find Clipping").clicked() {
+                    self.dispatch(Command::FindClipping {
+                        start_threshold: 3,
+                        stop_threshold: 3,
+                    });
+                    ui.close_menu();
+                }
             });
 
             ui.menu_button("Tools", |ui| {
@@ -920,10 +1086,20 @@ impl AudacityApp {
             if ui.button("Fit").clicked() {
                 self.zoom_fit(ctx.screen_rect().width());
             }
+            if ui.button("Audio Setup").clicked() {
+                self.active_dialog = ActiveDialog::AudioSetup {
+                    outputs: list_output_devices(),
+                    inputs: list_input_devices(),
+                    selected_output: self.player.output_device_name().map(str::to_owned),
+                    selected_input: self.recorder.input_device_name().map(str::to_owned),
+                };
+            }
 
-            // Right-aligned calibrated -54..0 dB stereo VU meter (live mic input when recording!)
+            // Right-aligned calibrated -54..0 dB stereo VU meter (live mic when recording, live playhead audio when playing!)
             let (m_l, m_r) = if self.recorder.is_recording() {
                 self.recorder.live_meters()
+            } else if self.player.is_playing() {
+                self.player.live_meters()
             } else {
                 (self.meter_left, self.meter_right)
             };
@@ -942,15 +1118,86 @@ impl AudacityApp {
         });
         self.sync_view_modes();
 
+        // Handle drag-and-drop audio / .aup3 files onto the window!
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        for path in dropped {
+            self.open_path(path);
+        }
+
+        // Scroll-wheel / trackpad zoom (Cmd+Scroll or Pinch) & horizontal scroll panning
+        let (zoom_delta, scroll_x) = ctx.input(|i| {
+            let z = if i.modifiers.command && i.raw_scroll_delta.y.abs() > 0.1 {
+                (1.0 + i.raw_scroll_delta.y * 0.005).clamp(0.5, 2.0)
+            } else {
+                i.zoom_delta()
+            };
+            (z, i.raw_scroll_delta.x)
+        });
+        if (zoom_delta - 1.0).abs() > 1e-3 {
+            self.zoom.zoom_by(f64::from(zoom_delta));
+            self.spec_cache.clear();
+        }
+        if scroll_x.abs() > 0.5 && !self.session.tracks.is_empty() {
+            let dt = -f64::from(scroll_x) / self.zoom.zoom().max(1.0);
+            let max_hpos = self.session.duration_sec().max(0.0);
+            self.zoom.hpos = (self.zoom.hpos + dt).clamp(0.0, max_hpos);
+            self.spec_cache.clear();
+        }
+
         // Keyboard shortcuts (guarded so typing in dialogs/text boxes works normally)
-        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z) && !i.modifiers.shift) {
-            self.dispatch(Command::Undo);
-        }
-        if ctx.input(|i| i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::Z)) {
-            self.dispatch(Command::Redo);
-        }
         if !ctx.wants_keyboard_input() {
-            if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+            let cmd = ctx.input(|i| i.modifiers.command);
+            let shift = ctx.input(|i| i.modifiers.shift);
+            if cmd && ctx.input(|i| i.key_pressed(egui::Key::Z)) && !shift {
+                self.dispatch(Command::Undo);
+            } else if cmd && shift && ctx.input(|i| i.key_pressed(egui::Key::Z)) {
+                self.dispatch(Command::Redo);
+            } else if cmd && ctx.input(|i| i.key_pressed(egui::Key::A)) {
+                self.dispatch(Command::SelectAll);
+            } else if cmd && ctx.input(|i| i.key_pressed(egui::Key::X)) {
+                self.dispatch(Command::Cut);
+            } else if cmd && ctx.input(|i| i.key_pressed(egui::Key::C)) {
+                self.dispatch(Command::Copy);
+            } else if cmd && ctx.input(|i| i.key_pressed(egui::Key::V)) {
+                self.dispatch(Command::Paste);
+            } else if cmd && ctx.input(|i| i.key_pressed(egui::Key::S)) {
+                if let Some(p) = self.current_project_path.clone() {
+                    self.dispatch(Command::SaveAup3 { path: p });
+                } else if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Audacity Project", &["aup3"])
+                    .set_file_name("project.aup3")
+                    .save_file()
+                {
+                    self.current_project_path = Some(path.clone());
+                    self.dispatch(Command::SaveAup3 { path });
+                }
+            } else if cmd && ctx.input(|i| i.key_pressed(egui::Key::O)) {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Audacity / Audio", &["aup3", "wav", "flac", "mp3", "ogg"])
+                    .pick_file()
+                {
+                    self.open_path(path);
+                }
+            } else if cmd
+                && ctx.input(|i| i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals))
+            {
+                self.zoom.zoom_by(1.5);
+                self.spec_cache.clear();
+            } else if cmd && ctx.input(|i| i.key_pressed(egui::Key::Minus)) {
+                self.zoom.zoom_by(1.0 / 1.5);
+                self.spec_cache.clear();
+            } else if ctx
+                .input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
+                && !self.session.selection.is_point()
+            {
+                self.dispatch(Command::Delete);
+            } else if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
                 if self.player.is_playing() || self.recorder.is_recording() {
                     self.stop_playback(ctx.screen_rect().width());
                 } else {
@@ -964,6 +1211,23 @@ impl AudacityApp {
                 } else if self.paused {
                     self.start_playback();
                 }
+            } else if ctx.input(|i| i.key_pressed(egui::Key::R)) && !cmd {
+                if self.recorder.is_recording() {
+                    self.stop_playback(ctx.screen_rect().width());
+                } else {
+                    self.player.stop();
+                    match self.recorder.start() {
+                        Ok(sr) => {
+                            self.status_message =
+                                format!("Recording live audio @ {} Hz...", sr as u32);
+                        }
+                        Err(err) => self.status_message = format!("Recording error: {err}"),
+                    }
+                }
+            } else if ctx.input(|i| i.key_pressed(egui::Key::Home)) {
+                self.player.seek_seconds(0.0);
+            } else if ctx.input(|i| i.key_pressed(egui::Key::End)) {
+                self.player.seek_seconds(self.session.duration_sec());
             }
         }
 
@@ -1052,7 +1316,7 @@ impl AudacityApp {
                     &mut events,
                 );
 
-                if self.session.tracks.is_empty() {
+                if self.session.tracks.is_empty() && !self.recorder.is_recording() {
                     ui.vertical_centered(|ui| {
                         ui.add_space(90.0);
                         ui.label(
@@ -1063,7 +1327,7 @@ impl AudacityApp {
                         );
                         ui.label(
                             egui::RichText::new(
-                                "Rust port of Audacity 3.7.9 (in progress — see PARITY_REPORT.md)",
+                                "Rust port of Audacity 3.7.9 — drag & drop audio/.aup3 files, hit Record (R), or generate a demo tone.",
                             )
                             .color(Color32::from_rgb(190, 198, 214)),
                         );
@@ -1108,6 +1372,17 @@ impl AudacityApp {
                                 &mut events,
                             );
                         }
+                        if self.recorder.is_recording() {
+                            let live = self.recorder.live_preview_samples();
+                            draw_live_recording_lane(
+                                ui,
+                                &live,
+                                self.recorder.sample_rate(),
+                                &self.zoom,
+                                TRACK_PANEL_WIDTH,
+                                self.light_theme,
+                            );
+                        }
                         draw_label_track(
                             ui,
                             &self.session.labels,
@@ -1116,21 +1391,46 @@ impl AudacityApp {
                             self.light_theme,
                         );
                     });
+
+                    // Horizontal timeline pan scrollbar when project exceeds viewport
+                    let dur = self.session.duration_sec();
+                    if dur > 0.0 {
+                        ui.horizontal(|ui| {
+                            ui.add_space(TRACK_PANEL_WIDTH);
+                            let mut hpos = self.zoom.hpos;
+                            ui.spacing_mut().slider_width =
+                                (ui.available_width() - 80.0).max(120.0);
+                            if ui
+                                .add(
+                                    egui::Slider::new(&mut hpos, 0.0..=dur)
+                                        .show_value(false)
+                                        .text("Scroll"),
+                                )
+                                .changed()
+                            {
+                                self.zoom.hpos = hpos;
+                                self.spec_cache.clear();
+                            }
+                        });
+                    }
                 }
             });
 
-        // Apply timeline interactions
+        // Apply timeline interactions (with optional beat-grid Snap!)
         if let Some(t) = events.seek_to {
-            self.player.seek_seconds(t);
+            let snapped = self.snap_time(t);
+            self.player.seek_seconds(snapped);
         }
         if let Some((a, b)) = events.new_selection {
+            let sa = self.snap_time(a);
+            let sb = self.snap_time(b);
             let _ = self
                 .session
-                .execute(Command::SelectTime { start: a, end: b });
+                .execute(Command::SelectTime { start: sa, end: sb });
             if !self.player.is_playing() {
                 self.paused = false;
                 self.player
-                    .set_play_range(a, if b > a { Some(b) } else { None });
+                    .set_play_range(sa, if sb > sa { Some(sb) } else { None });
             }
         }
         if let Some(rm_idx) = events.remove_track {
@@ -1157,6 +1457,16 @@ impl AudacityApp {
             DialogOutcome::RunMacro(script) => {
                 self.active_dialog = ActiveDialog::None;
                 self.run_macro_script(&script);
+            }
+            DialogOutcome::ApplyAudioDevices { output, input } => {
+                self.active_dialog = ActiveDialog::None;
+                self.player.set_output_device(output.clone());
+                self.recorder.set_input_device(input.clone());
+                self.status_message = format!(
+                    "Audio devices updated (Out: {}, In: {})",
+                    output.as_deref().unwrap_or("Default"),
+                    input.as_deref().unwrap_or("Default")
+                );
             }
         }
 

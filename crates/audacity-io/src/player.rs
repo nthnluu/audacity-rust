@@ -7,7 +7,18 @@ use std::sync::{
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-/// Thread-safe real-time stereo audio player with selection-bounded playback, pause & loop support.
+use crate::meter::{measure_peak_rms, MeterReading};
+
+/// Lists available audio output device names on the host system.
+pub fn list_output_devices() -> Vec<String> {
+    let host = cpal::default_host();
+    host.output_devices()
+        .map(|devs| devs.filter_map(|d| d.name().ok()).collect())
+        .unwrap_or_default()
+}
+
+/// Thread-safe real-time stereo audio player with selection-bounded playback, live VU meters,
+/// device selection, pause & loop support.
 pub struct AudioPlayer {
     buffer: Arc<Mutex<(Vec<f32>, Vec<f32>)>>,
     sample_rate: Arc<AtomicUsize>,
@@ -16,6 +27,8 @@ pub struct AudioPlayer {
     range_end: Arc<AtomicUsize>,
     playing: Arc<AtomicBool>,
     looping: Arc<AtomicBool>,
+    live_meter: Arc<Mutex<(MeterReading, MeterReading)>>,
+    device_name: Option<String>,
     stream: Option<cpal::Stream>,
 }
 
@@ -35,8 +48,30 @@ impl AudioPlayer {
             range_end: Arc::new(AtomicUsize::new(0)),
             playing: Arc::new(AtomicBool::new(false)),
             looping: Arc::new(AtomicBool::new(false)),
+            live_meter: Arc::new(Mutex::new((measure_peak_rms(&[]), measure_peak_rms(&[])))),
+            device_name: None,
             stream: None,
         }
+    }
+
+    pub fn set_output_device(&mut self, name: Option<String>) {
+        self.device_name = name;
+        self.stop();
+    }
+
+    pub fn output_device_name(&self) -> Option<&str> {
+        self.device_name.as_deref()
+    }
+
+    /// Returns live `(left, right)` playback VU meter readings while playing.
+    pub fn live_meters(&self) -> (MeterReading, MeterReading) {
+        if !self.is_playing() {
+            return (measure_peak_rms(&[]), measure_peak_rms(&[]));
+        }
+        self.live_meter
+            .lock()
+            .map(|g| *g)
+            .unwrap_or_else(|_| (measure_peak_rms(&[]), measure_peak_rms(&[])))
     }
 
     pub fn load_stereo(&mut self, left: Vec<f32>, right: Vec<f32>, sample_rate: u32) {
@@ -103,9 +138,15 @@ impl AudioPlayer {
         }
 
         let host = cpal::default_host();
-        let device = host
-            .default_output_device()
-            .ok_or_else(|| "no audio output device found".to_owned())?;
+        let device = if let Some(ref target) = self.device_name {
+            host.output_devices()
+                .ok()
+                .and_then(|mut devs| devs.find(|d| d.name().ok().as_deref() == Some(target)))
+                .or_else(|| host.default_output_device())
+        } else {
+            host.default_output_device()
+        }
+        .ok_or_else(|| "no audio output device found".to_owned())?;
         let config = device
             .default_output_config()
             .map_err(|e| format!("output config error: {e}"))?;
@@ -119,6 +160,7 @@ impl AudioPlayer {
         let r_end_atom = Arc::clone(&self.range_end);
         let playing = Arc::clone(&self.playing);
         let looping = Arc::clone(&self.looping);
+        let meter_arc = Arc::clone(&self.live_meter);
 
         let stream = device
             .build_output_stream(
@@ -126,6 +168,9 @@ impl AudioPlayer {
                 move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
                     if !playing.load(Ordering::Relaxed) {
                         data.fill(0.0);
+                        if let Ok(mut m) = meter_arc.lock() {
+                            *m = (measure_peak_rms(&[]), measure_peak_rms(&[]));
+                        }
                         return;
                     }
                     let Ok(guard) = buf.lock() else {
@@ -153,6 +198,12 @@ impl AudioPlayer {
                         pos_f = r_start as f64;
                     }
 
+                    let mut l_peak = 0.0_f32;
+                    let mut r_peak = 0.0_f32;
+                    let mut l_sq = 0.0_f64;
+                    let mut r_sq = 0.0_f64;
+                    let mut n_out = 0_usize;
+
                     for frame in data.chunks_mut(channels) {
                         if !playing.load(Ordering::Relaxed) {
                             frame.fill(0.0);
@@ -172,6 +223,11 @@ impl AudioPlayer {
                         let i = (pos_f as usize).min(total - 1);
                         let l = left[i];
                         let r = right[i];
+                        l_peak = l_peak.max(l.abs());
+                        r_peak = r_peak.max(r.abs());
+                        l_sq += f64::from(l) * f64::from(l);
+                        r_sq += f64::from(r) * f64::from(r);
+                        n_out += 1;
                         if channels >= 2 {
                             frame[0] = l;
                             frame[1] = r;
@@ -184,6 +240,36 @@ impl AudioPlayer {
                         pos_f += step;
                     }
                     head.store(pos_f as usize, Ordering::Relaxed);
+
+                    if let Ok(mut m) = meter_arc.lock() {
+                        if n_out > 0 {
+                            let l_rms = (l_sq / (n_out as f64)).sqrt() as f32;
+                            let r_rms = (r_sq / (n_out as f64)).sqrt() as f32;
+                            let to_db = |v: f32| {
+                                if v > 1e-12 {
+                                    20.0 * f64::from(v).log10()
+                                } else {
+                                    -120.0
+                                }
+                            };
+                            *m = (
+                                MeterReading {
+                                    peak: l_peak,
+                                    rms: l_rms,
+                                    peak_db: to_db(l_peak),
+                                    rms_db: to_db(l_rms),
+                                },
+                                MeterReading {
+                                    peak: r_peak,
+                                    rms: r_rms,
+                                    peak_db: to_db(r_peak),
+                                    rms_db: to_db(r_rms),
+                                },
+                            );
+                        } else {
+                            *m = (measure_peak_rms(&[]), measure_peak_rms(&[]));
+                        }
+                    }
                 },
                 |err| eprintln!("audio output stream error: {err}"),
                 None,

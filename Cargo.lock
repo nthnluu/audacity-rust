@@ -469,6 +469,7 @@ version = "0.1.0"
 dependencies = [
  "audacity-commands",
  "audacity-effects",
+ "audacity-fft",
  "audacity-geometry",
  "audacity-io",
  "audacity-math",

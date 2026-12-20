@@ -9,6 +9,7 @@ pub mod basic;
 pub mod dynamics;
 pub mod generators;
 pub mod reverb;
+pub mod stage2;
 
 pub use basic::{
     amplify, butterworth_filter, echo, fade_in, fade_out, invert, loudness_normalize, normalize,
@@ -19,6 +20,12 @@ pub use generators::{
     generate_chirp, generate_noise, generate_silence, generate_tone, NoiseKind, Waveform,
 };
 pub use reverb::{apply_reverb_mono, ReverbParams};
+pub use stage2::{
+    bass_and_treble, change_speed, distortion, find_clipping, generate_dtmf,
+    measure_contrast_rms_db, noise_gate, notch_filter, phaser, repair_selection, studio_fade_out,
+    tremolo, wahwah, BassTrebleParams, DistortionParams, DistortionType, PhaserParams,
+    WahwahParams,
+};
 
 #[cfg(test)]
 mod tests {

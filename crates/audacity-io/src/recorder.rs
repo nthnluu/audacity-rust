@@ -9,12 +9,21 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use crate::meter::{measure_peak_rms, MeterReading};
 
-/// Thread-safe real-time audio recorder capturing from the system default input device.
+/// Lists available audio input (microphone / interface) device names on the host system.
+pub fn list_input_devices() -> Vec<String> {
+    let host = cpal::default_host();
+    host.input_devices()
+        .map(|devs| devs.filter_map(|d| d.name().ok()).collect())
+        .unwrap_or_default()
+}
+
+/// Thread-safe real-time audio recorder capturing from the selected or default input device.
 pub struct AudioRecorder {
     channels: Arc<Mutex<Vec<Vec<f32>>>>,
     sample_rate: Arc<AtomicUsize>,
     recording: Arc<AtomicBool>,
     live_meter: Arc<Mutex<(MeterReading, MeterReading)>>,
+    device_name: Option<String>,
     stream: Option<cpal::Stream>,
 }
 
@@ -31,8 +40,26 @@ impl AudioRecorder {
             sample_rate: Arc::new(AtomicUsize::new(44_100)),
             recording: Arc::new(AtomicBool::new(false)),
             live_meter: Arc::new(Mutex::new((measure_peak_rms(&[]), measure_peak_rms(&[])))),
+            device_name: None,
             stream: None,
         }
+    }
+
+    pub fn set_input_device(&mut self, name: Option<String>) {
+        self.device_name = name;
+    }
+
+    pub fn input_device_name(&self) -> Option<&str> {
+        self.device_name.as_deref()
+    }
+
+    /// Returns a snapshot of channel 0 samples for live growing waveform preview while recording.
+    pub fn live_preview_samples(&self) -> Vec<f32> {
+        self.channels
+            .lock()
+            .ok()
+            .and_then(|g| g.first().cloned())
+            .unwrap_or_default()
     }
 
     pub fn is_recording(&self) -> bool {
@@ -62,12 +89,18 @@ impl AudioRecorder {
         (frames as f64) / self.sample_rate()
     }
 
-    /// Starts capturing live audio from the default input device (microphone / audio interface).
+    /// Starts capturing live audio from the selected (or default) input device.
     pub fn start(&mut self) -> Result<f64, String> {
         let host = cpal::default_host();
-        let device = host
-            .default_input_device()
-            .ok_or_else(|| "no audio input device found".to_owned())?;
+        let device = if let Some(ref target) = self.device_name {
+            host.input_devices()
+                .ok()
+                .and_then(|mut devs| devs.find(|d| d.name().ok().as_deref() == Some(target)))
+                .or_else(|| host.default_input_device())
+        } else {
+            host.default_input_device()
+        }
+        .ok_or_else(|| "no audio input device found".to_owned())?;
         let config = device
             .default_input_config()
             .map_err(|e| format!("input config error: {e}"))?;

@@ -562,3 +562,84 @@ pub fn draw_label_track(
         painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, panel_border));
     });
 }
+
+/// Renders a live growing red waveform lane while hardware microphone recording is active.
+pub fn draw_live_recording_lane(
+    ui: &mut egui::Ui,
+    samples: &[f32],
+    sample_rate: f64,
+    zoom: &ZoomInfo,
+    panel_width: f32,
+    light_theme: bool,
+) {
+    let lane_height = 104.0_f32;
+    let (panel_bg, panel_border, canvas_bg) = if light_theme {
+        (
+            Color32::from_rgb(245, 224, 224),
+            Color32::from_rgb(205, 95, 95),
+            Color32::from_rgb(252, 244, 244),
+        )
+    } else {
+        (
+            Color32::from_rgb(64, 34, 38),
+            Color32::from_rgb(190, 68, 68),
+            Color32::from_rgb(34, 22, 26),
+        )
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.allocate_ui_with_layout(
+            Vec2::new(panel_width, lane_height),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                egui::Frame::none()
+                    .fill(panel_bg)
+                    .stroke(Stroke::new(1.0_f32, panel_border))
+                    .inner_margin(egui::Margin::same(7.0))
+                    .show(ui, |ui| {
+                        ui.set_width(panel_width - 16.0);
+                        ui.set_height(lane_height - 16.0);
+                        ui.vertical(|ui| {
+                            ui.label(
+                                egui::RichText::new("● Recording Live")
+                                    .strong()
+                                    .color(Color32::from_rgb(215, 45, 45)),
+                            );
+                            let dur = (samples.len() as f64) / sample_rate.max(1.0);
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} Hz · {dur:.2}s",
+                                    sample_rate as u32
+                                ))
+                                .size(11.0),
+                            );
+                            ui.label(
+                                egui::RichText::new("Press Stop or Space to finish").size(10.0),
+                            );
+                        });
+                    });
+            },
+        );
+        let canvas_w = ui.available_width().max(120.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(canvas_w, lane_height), Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, canvas_bg);
+        let mid_y = rect.center().y;
+        let half_h = rect.height() * 0.44;
+        let w = (rect.width().round() as usize).clamp(1, 2048);
+        let cols = compute_waveform_columns(samples, sample_rate, zoom.hpos, zoom.zoom(), w);
+        for (x, col) in cols.iter().enumerate() {
+            if col.min == 0.0 && col.max == 0.0 {
+                continue;
+            }
+            let px = rect.left() + (x as f32);
+            let y_top = mid_y - col.max.clamp(-1.0, 1.0) * half_h;
+            let y_bot = mid_y - col.min.clamp(-1.0, 1.0) * half_h;
+            painter.line_segment(
+                [Pos2::new(px, y_top), Pos2::new(px, y_bot.max(y_top + 1.0))],
+                Stroke::new(1.0_f32, Color32::from_rgb(215, 58, 58)),
+            );
+        }
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, panel_border));
+    });
+}
