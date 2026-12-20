@@ -1,0 +1,20 @@
+[package]
+name = "audacity-paint"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Waveform peak/RMS/clipping pixel-column summaries and STFT spectrogram tile rendering (ported from Audacity 3.7.9 lib-wave-track-paint)."
+
+[dependencies]
+audacity-fft = { path = "../audacity-fft" }
+serde_json = { workspace = true, optional = true }
+
+[[bin]]
+name = "audacity-paint-oracle"
+path = "src/bin/audacity_paint_oracle.rs"
+required-features = ["oracle-bin"]
+
+[features]
+default = ["oracle-bin"]
+oracle-bin = ["dep:serde_json"]

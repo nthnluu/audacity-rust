@@ -241,7 +241,7 @@
         "audacity-geometry",
         "audacity-tracks"
       ],
-      "status": "pending",
+      "status": "verified",
       "crate_path": "crates/audacity-paint",
       "cpp_sources": [
         "reference/audacity/libraries/lib-wave-track-paint/waveform/WaveDataCache.cpp",
@@ -250,7 +250,7 @@
       "oracle_bin": "oracle/build/oracle_audacity_paint",
       "rust_oracle_bin": "audacity-paint-oracle",
       "max_attempts": 8,
-      "attempts": 0
+      "attempts": 1
     },
     {
       "id": "audacity-app",

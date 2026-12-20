@@ -1,8 +1,8 @@
 # Audacity-RS Parity & Benchmark Report
 
 - **Reference Oracle:** `Audacity-3.7.9` (`86d74c7709`)
-- **Verified Units:** **9 / 12**
-- **Generated:** `2026-12-20 05:20 UTC`
+- **Verified Units:** **10 / 12**
+- **Generated:** `2026-12-20 05:40 UTC`
 
 ## Module Verification Matrix
 
@@ -18,7 +18,7 @@
 | P2 | `audacity-io` | **verified** | 480 | 7/7 (100.0%) | 8/8 (100.0%) | 160/160 (100.0%) | 2 |
 | P3 | `audacity-effects` | **verified** | 757 | 15/15 (100.0%) | 8/8 (100.0%) | 80/80 (100.0%) | 2 |
 | P4 | `audacity-commands` | **pending** | - | - | - | - | 0 |
-| P4 | `audacity-paint` | **pending** | - | - | - | - | 0 |
+| P4 | `audacity-paint` | **verified** | 225 | 3/3 (100.0%) | 4/4 (100.0%) | 140/140 (100.0%) | 1 |
 | P4 | `audacity-app` | **pending** | - | - | - | - | 0 |
 
 ## C++ Audacity 3.7.9 vs. Audacity-RS Benchmarks
@@ -46,3 +46,4 @@
 | `audacity-io` | meter_peak_rms_16k_x10 | 124.41 | 18.84 | **6.60x** |
 | `audacity-effects` | reverb_libsox_32k | 35.48 | 7.79 | **4.55x** |
 | `audacity-effects` | compressor_32k | 35.34 | 7.30 | **4.84x** |
+| `audacity-paint` | waveform_cols_65k_1280px | 58.51 | 10.51 | **5.57x** |

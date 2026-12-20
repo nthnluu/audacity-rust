@@ -108,6 +108,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "audacity-paint"
+version = "0.1.0"
+dependencies = [
+ "audacity-fft",
+ "serde_json",
+]
+
+[[package]]
 name = "audacity-project"
 version = "0.1.0"
 dependencies = [
