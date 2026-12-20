@@ -170,6 +170,10 @@ pub enum Command {
         stop_threshold: usize,
     },
     Split,
+    SplitNew,
+    SplitCut,
+    SplitDelete,
+    Duplicate,
     Join,
     SilenceAudio,
     Delete,
@@ -177,6 +181,49 @@ pub enum Command {
     Copy,
     Cut,
     Paste,
+    SnapSelectionZeroCrossings,
+    MuteAllTracks,
+    UnmuteAllTracks,
+    MixStereoToMono,
+    MixAndRenderToNewTrack,
+    MoveTrackUp {
+        index: usize,
+    },
+    MoveTrackDown {
+        index: usize,
+    },
+    MoveTrackTop {
+        index: usize,
+    },
+    MoveTrackBottom {
+        index: usize,
+    },
+    RenameTrack {
+        index: usize,
+        name: String,
+    },
+    SetTrackRate {
+        index: usize,
+        rate: f64,
+    },
+    SwapStereoChannels {
+        index: usize,
+    },
+    SplitStereoTrack {
+        index: usize,
+    },
+    SplitStereoToMono {
+        index: usize,
+    },
+    MakeStereoTrack {
+        index: usize,
+    },
+    CommitHistory {
+        description: String,
+    },
+    JumpHistory {
+        index: usize,
+    },
     AddLabel {
         start: f64,
         end: f64,
@@ -777,7 +824,296 @@ impl ProjectSession {
                     }
                 }
                 self.push_undo("Split");
-                Ok("Split clips at selection".into())
+                Ok("Split".into())
+            }
+            Command::SplitNew => {
+                let sel = self.selection;
+                let t0 = sel.t0();
+                let t1 = sel.t1();
+                let mut created = Vec::new();
+                for track in &mut self.tracks {
+                    let sr = track.sample_rate;
+                    let mut flat = track.render_flat();
+                    let mut moved = Vec::with_capacity(flat.len());
+                    for ch in &mut flat {
+                        let (s0, s1) = if sel.is_point() {
+                            (0, ch.len())
+                        } else {
+                            let a = ((t0 * sr).round().max(0.0) as usize).min(ch.len());
+                            let b = ((t1 * sr).round().max(0.0) as usize).min(ch.len()).max(a);
+                            (a, b)
+                        };
+                        moved.push(ch[s0..s1].to_vec());
+                        ch[s0..s1].fill(0.0);
+                    }
+                    let name = track.name.clone();
+                    track.clips.clear();
+                    if flat.first().map_or(0, Vec::len) > 0 {
+                        track.clips.push(WaveClip::new(name.clone(), sr, flat));
+                    }
+                    if moved.first().map_or(0, Vec::len) > 0 {
+                        let mut nt = WaveTrack::new(format!("{name} (Split)"), sr, moved.len());
+                        let mut clip = WaveClip::new(name, sr, moved);
+                        clip.offset = if t1 > t0 { t0 } else { 0.0 };
+                        nt.add_clip(clip);
+                        created.push(nt);
+                    }
+                }
+                self.tracks.extend(created);
+                self.push_undo("Split New");
+                Ok("Split New".into())
+            }
+            Command::SplitCut => {
+                if let Some(idx) = self.tracks.len().checked_sub(1) {
+                    let sr = self.tracks[idx].sample_rate;
+                    let mut flat = self.tracks[idx].render_flat();
+                    self.clipboard.clear();
+                    for ch in &mut flat {
+                        let (s0, s1) = self.selection_sample_range(ch.len(), sr);
+                        self.clipboard.push(ch[s0..s1].to_vec());
+                        ch[s0..s1].fill(0.0);
+                    }
+                    let name = self.tracks[idx].name.clone();
+                    self.tracks[idx].clips.clear();
+                    if flat.first().map_or(0, Vec::len) > 0 {
+                        self.tracks[idx].clips.push(WaveClip::new(name, sr, flat));
+                    }
+                    self.push_undo("Split Cut");
+                }
+                Ok("Cut and leave gap".into())
+            }
+            Command::SplitDelete => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    ch[s0..s1].fill(0.0);
+                });
+                self.push_undo("Split Delete");
+                Ok("Delete and leave gap".into())
+            }
+            Command::Duplicate => {
+                let t0 = self.selection.t0();
+                let t1 = self.selection.t1();
+                let mut dupes = Vec::new();
+                for track in &self.tracks {
+                    let sr = track.sample_rate;
+                    let flat = track.render_flat();
+                    let sliced: Vec<Vec<f32>> = flat
+                        .into_iter()
+                        .map(|ch| {
+                            let (s0, s1) = self.selection_sample_range(ch.len(), sr);
+                            ch[s0..s1].to_vec()
+                        })
+                        .collect();
+                    if sliced.first().map_or(0, Vec::len) > 0 {
+                        let mut nt = WaveTrack::new(track.name.clone(), sr, sliced.len());
+                        let mut clip = WaveClip::new(track.name.clone(), sr, sliced);
+                        clip.offset = if t1 > t0 { t0 } else { 0.0 };
+                        nt.add_clip(clip);
+                        dupes.push(nt);
+                    }
+                }
+                self.tracks.extend(dupes);
+                self.push_undo("Duplicate");
+                Ok("Duplicate".into())
+            }
+            Command::SnapSelectionZeroCrossings => {
+                if let Some(track) = self.tracks.first() {
+                    let sr = track.sample_rate;
+                    let flat = track.render_flat();
+                    if let Some(ch) = flat.first() {
+                        let snap_zero = |t: f64| -> f64 {
+                            let idx = (t * sr).round().max(0.0) as isize;
+                            let n = ch.len() as isize;
+                            let mut best = idx.clamp(0, n.saturating_sub(1));
+                            let mut best_score = f32::INFINITY;
+                            for delta in -200_isize..=200_isize {
+                                let p = idx + delta;
+                                if p > 0 && p < n {
+                                    let prev = ch[(p - 1) as usize];
+                                    let cur = ch[p as usize];
+                                    // Prefer rising zero-crossing (prev <= 0 && cur >= 0) like Audacity's FindZeroCrossings
+                                    let rising_bonus =
+                                        if prev <= 0.0 && cur >= 0.0 { 0.0 } else { 1.0 };
+                                    let score =
+                                        cur.abs() + rising_bonus + (delta.abs() as f32) * 1e-4;
+                                    if score < best_score {
+                                        best_score = score;
+                                        best = p;
+                                    }
+                                }
+                            }
+                            (best as f64) / sr
+                        };
+                        let t0 = snap_zero(self.selection.t0());
+                        let t1 = if self.selection.is_point() {
+                            t0
+                        } else {
+                            snap_zero(self.selection.t1())
+                        };
+                        self.selection = SelectedRegion::new(t0, t1);
+                    }
+                }
+                Ok("At Zero Crossings".into())
+            }
+            Command::MuteAllTracks => {
+                for t in &mut self.tracks {
+                    t.muted = true;
+                }
+                self.push_undo("Mute All Tracks");
+                Ok("Mute All Tracks".into())
+            }
+            Command::UnmuteAllTracks => {
+                for t in &mut self.tracks {
+                    t.muted = false;
+                }
+                self.push_undo("Unmute All Tracks");
+                Ok("Unmute All Tracks".into())
+            }
+            Command::MixStereoToMono => {
+                for track in &mut self.tracks {
+                    if track.num_channels >= 2 {
+                        let flat = track.render_flat();
+                        let len = flat[0].len().min(flat[1].len());
+                        let mono: Vec<f32> =
+                            (0..len).map(|i| 0.5 * (flat[0][i] + flat[1][i])).collect();
+                        track.num_channels = 1;
+                        track.clips = vec![WaveClip::from_mono(
+                            track.name.clone(),
+                            track.sample_rate,
+                            mono,
+                        )];
+                    }
+                }
+                self.push_undo("Mix Stereo Down to Mono");
+                Ok("Mix Stereo Down to Mono".into())
+            }
+            Command::MixAndRenderToNewTrack => {
+                let mixed = mix_and_render(&self.tracks, self.sample_rate, "Mix");
+                self.tracks.push(mixed);
+                self.push_undo("Mix and Render to New Track");
+                Ok("Mix and Render to New Track".into())
+            }
+            Command::MoveTrackUp { index } => {
+                if index > 0 && index < self.tracks.len() {
+                    self.tracks.swap(index - 1, index);
+                    self.push_undo("Move Track Up");
+                }
+                Ok("Move Track Up".into())
+            }
+            Command::MoveTrackDown { index } => {
+                if index + 1 < self.tracks.len() {
+                    self.tracks.swap(index, index + 1);
+                    self.push_undo("Move Track Down");
+                }
+                Ok("Move Track Down".into())
+            }
+            Command::MoveTrackTop { index } => {
+                if index > 0 && index < self.tracks.len() {
+                    let t = self.tracks.remove(index);
+                    self.tracks.insert(0, t);
+                    self.push_undo("Move Track to Top");
+                }
+                Ok("Move Track to Top".into())
+            }
+            Command::MoveTrackBottom { index } => {
+                if index + 1 < self.tracks.len() {
+                    let t = self.tracks.remove(index);
+                    self.tracks.push(t);
+                    self.push_undo("Move Track to Bottom");
+                }
+                Ok("Move Track to Bottom".into())
+            }
+            Command::RenameTrack { index, name } => {
+                if let Some(t) = self.tracks.get_mut(index) {
+                    t.name = name;
+                    self.push_undo("Name");
+                }
+                Ok("Renamed track".into())
+            }
+            Command::SetTrackRate { index, rate } => {
+                if let Some(t) = self.tracks.get_mut(index) {
+                    let r = rate.clamp(8000.0, 384_000.0);
+                    t.sample_rate = r;
+                    for c in &mut t.clips {
+                        c.sample_rate = r;
+                    }
+                    self.push_undo("Rate Change");
+                }
+                Ok("Rate Change".into())
+            }
+            Command::SwapStereoChannels { index } => {
+                if let Some(t) = self.tracks.get_mut(index) {
+                    if t.num_channels >= 2 {
+                        for c in &mut t.clips {
+                            if c.channels.len() >= 2 {
+                                c.channels.swap(0, 1);
+                            }
+                        }
+                        self.push_undo("Swap Stereo Channels");
+                    }
+                }
+                Ok("Swap Stereo Channels".into())
+            }
+            Command::SplitStereoTrack { index } => {
+                if index < self.tracks.len() && self.tracks[index].num_channels >= 2 {
+                    let t = self.tracks.remove(index);
+                    let flat = t.render_flat();
+                    let mut left =
+                        WaveTrack::from_mono(t.name.clone(), t.sample_rate, flat[0].clone());
+                    left.pan = -1.0;
+                    left.gain = t.gain;
+                    let mut right = WaveTrack::from_mono(t.name, t.sample_rate, flat[1].clone());
+                    right.pan = 1.0;
+                    right.gain = t.gain;
+                    self.tracks.insert(index, right);
+                    self.tracks.insert(index, left);
+                    self.push_undo("Split Stereo Track");
+                }
+                Ok("Split Stereo Track".into())
+            }
+            Command::SplitStereoToMono { index } => {
+                if index < self.tracks.len() && self.tracks[index].num_channels >= 2 {
+                    let t = self.tracks.remove(index);
+                    let flat = t.render_flat();
+                    let mut left =
+                        WaveTrack::from_mono(t.name.clone(), t.sample_rate, flat[0].clone());
+                    left.gain = t.gain;
+                    let mut right = WaveTrack::from_mono(t.name, t.sample_rate, flat[1].clone());
+                    right.gain = t.gain;
+                    self.tracks.insert(index, right);
+                    self.tracks.insert(index, left);
+                    self.push_undo("Split Stereo to Mono");
+                }
+                Ok("Split Stereo to Mono".into())
+            }
+            Command::MakeStereoTrack { index } => {
+                if index + 1 < self.tracks.len()
+                    && self.tracks[index].num_channels == 1
+                    && self.tracks[index + 1].num_channels == 1
+                {
+                    let right = self.tracks.remove(index + 1);
+                    let left = self.tracks.remove(index);
+                    let fl = left.render_flat().into_iter().next().unwrap_or_default();
+                    let fr = right.render_flat().into_iter().next().unwrap_or_default();
+                    let len = fl.len().max(fr.len());
+                    let mut l = fl;
+                    l.resize(len, 0.0);
+                    let mut r = fr;
+                    r.resize(len, 0.0);
+                    let stereo = WaveTrack::from_channels(left.name, left.sample_rate, vec![l, r]);
+                    self.tracks.insert(index, stereo);
+                    self.push_undo("Make Stereo Track");
+                }
+                Ok("Make Stereo Track".into())
+            }
+            Command::CommitHistory { description } => {
+                self.push_undo(&description);
+                Ok(description)
+            }
+            Command::JumpHistory { index } => {
+                if let Some(snap) = self.undo.jump_to(index).cloned() {
+                    self.restore(snap);
+                }
+                Ok("Undo History".into())
             }
             Command::Join => {
                 for track in &mut self.tracks {

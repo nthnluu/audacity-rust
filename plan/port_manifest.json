@@ -1,6 +1,6 @@
 {
   "reference_tag": "Audacity-3.7.9",
-  "generated_at": "2026-12-20T18:18:27.270242+00:00",
+  "generated_at": "2026-12-20T18:39:43.971818+00:00",
   "excluded_scopes": [
     "Audacity Cloud / audio.com sync (lib-cloud-audiocom, lib-network-manager)",
     "Third-party external plugin binaries (Apple AudioUnits, Xfer VSTs, etc.)",

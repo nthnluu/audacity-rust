@@ -105,6 +105,20 @@ pub enum ActiveDialog {
         selected_output: Option<String>,
         selected_input: Option<String>,
     },
+    RenameTrack {
+        index: usize,
+        name: String,
+    },
+    MetadataEditor {
+        title: String,
+        artist: String,
+        album: String,
+        track_number: String,
+        year: String,
+        genre: String,
+        comments: String,
+    },
+    AboutAudacity,
     AddLabel {
         text: String,
     },
@@ -118,10 +132,14 @@ pub enum DialogOutcome {
     KeepOpen,
     Close,
     Execute(Command),
+    Preview(Command),
     RunMacro(String),
     ApplyAudioDevices {
         output: Option<String>,
         input: Option<String>,
+    },
+    SaveMetadata {
+        entries: Vec<(&'static str, String)>,
     },
 }
 
@@ -142,7 +160,7 @@ pub fn show_active_dialog(
             amplitude,
             duration,
         } => {
-            egui::Window::new("Generate Tone")
+            egui::Window::new("Tone")
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -187,7 +205,7 @@ pub fn show_active_dialog(
             end_amp,
             duration,
         } => {
-            egui::Window::new("Generate Chirp")
+            egui::Window::new("Chirp")
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -226,7 +244,7 @@ pub fn show_active_dialog(
             amplitude,
             duration,
         } => {
-            egui::Window::new("Generate Noise")
+            egui::Window::new("Noise")
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -305,6 +323,10 @@ pub fn show_active_dialog(
                     );
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome =
+                                DialogOutcome::Preview(Command::BassAndTreble { params: *params });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome =
                                 DialogOutcome::Execute(Command::BassAndTreble { params: *params });
@@ -340,6 +362,9 @@ pub fn show_active_dialog(
                     );
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::Phaser { params: *params });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome = DialogOutcome::Execute(Command::Phaser { params: *params });
                         }
@@ -374,6 +399,9 @@ pub fn show_active_dialog(
                     );
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::Wahwah { params: *params });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome = DialogOutcome::Execute(Command::Wahwah { params: *params });
                         }
@@ -431,6 +459,10 @@ pub fn show_active_dialog(
                     );
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome =
+                                DialogOutcome::Preview(Command::Distortion { params: *params });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome =
                                 DialogOutcome::Execute(Command::Distortion { params: *params });
@@ -449,6 +481,10 @@ pub fn show_active_dialog(
                     ui.add(egui::Slider::new(percent, -80.0..=200.0).text("Percent Change (%)"));
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome =
+                                DialogOutcome::Preview(Command::ChangeSpeed { percent: *percent });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome =
                                 DialogOutcome::Execute(Command::ChangeSpeed { percent: *percent });
@@ -473,6 +509,13 @@ pub fn show_active_dialog(
                     ui.add(egui::Slider::new(phase_deg, -180.0..=180.0).text("Start Phase (deg)"));
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::Tremolo {
+                                freq_hz: *freq_hz,
+                                wetness_pct: *wetness_pct,
+                                phase_deg: *phase_deg,
+                            });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome = DialogOutcome::Execute(Command::Tremolo {
                                 freq_hz: *freq_hz,
@@ -509,6 +552,15 @@ pub fn show_active_dialog(
                     ui.add(egui::Slider::new(release_ms, 10.0..=1000.0).text("Release (ms)"));
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::NoiseGate {
+                                threshold_db: *threshold_db,
+                                level_reduction_db: *level_reduction_db,
+                                attack_ms: *attack_ms,
+                                hold_ms: *hold_ms,
+                                release_ms: *release_ms,
+                            });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome = DialogOutcome::Execute(Command::NoiseGate {
                                 threshold_db: *threshold_db,
@@ -537,6 +589,12 @@ pub fn show_active_dialog(
                     ui.add(egui::Slider::new(q, 0.5..=20.0).text("Q (Width)"));
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::NotchFilter {
+                                freq_hz: *freq_hz,
+                                q: *q,
+                            });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome = DialogOutcome::Execute(Command::NotchFilter {
                                 freq_hz: *freq_hz,
@@ -555,7 +613,7 @@ pub fn show_active_dialog(
             fft_size,
             window,
         } => {
-            egui::Window::new("Frequency Analysis (Plot Spectrum)")
+            egui::Window::new("Frequency Analysis")
                 .default_width(640.0)
                 .default_height(360.0)
                 .show(ctx, |ui| {
@@ -665,7 +723,7 @@ pub fn show_active_dialog(
             rms_db,
             duration_sec,
         } => {
-            egui::Window::new("Contrast / RMS Measurement")
+            egui::Window::new("Contrast Analysis")
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -683,7 +741,7 @@ pub fn show_active_dialog(
             selected_output,
             selected_input,
         } => {
-            egui::Window::new("Audio Setup (Playback & Recording Devices)")
+            egui::Window::new("Audio Setup")
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -731,6 +789,9 @@ pub fn show_active_dialog(
                     ui.add(egui::Slider::new(db, -36.0..=36.0).text("Amplification (dB)"));
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::Amplify { db: *db });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome = DialogOutcome::Execute(Command::Amplify { db: *db });
                         }
@@ -746,9 +807,15 @@ pub fn show_active_dialog(
                 .resizable(false)
                 .show(ctx, |ui| {
                     ui.add(egui::Slider::new(peak_db, -24.0..=0.0).text("Peak Amplitude (dB)"));
-                    ui.checkbox(remove_dc, "Remove DC offset (center vertically on 0.0)");
+                    ui.checkbox(remove_dc, "Remove DC offset (center on 0.0 vertically)");
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::Normalize {
+                                peak_db: *peak_db,
+                                remove_dc: *remove_dc,
+                            });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome = DialogOutcome::Execute(Command::Normalize {
                                 peak_db: *peak_db,
@@ -762,7 +829,7 @@ pub fn show_active_dialog(
                 });
         }
         ActiveDialog::Reverb { params } => {
-            egui::Window::new("Reverb (libSoX)")
+            egui::Window::new("Reverb")
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -792,6 +859,9 @@ pub fn show_active_dialog(
                     ui.checkbox(&mut params.wet_only, "Wet Only");
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::Reverb { params: *params });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome = DialogOutcome::Execute(Command::Reverb { params: *params });
                         }
@@ -822,6 +892,10 @@ pub fn show_active_dialog(
                     );
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome =
+                                DialogOutcome::Preview(Command::Compressor { params: *params });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome =
                                 DialogOutcome::Execute(Command::Compressor { params: *params });
@@ -841,6 +915,12 @@ pub fn show_active_dialog(
                     ui.add(egui::Slider::new(decay, 0.05..=0.95).text("Decay factor"));
                     ui.separator();
                     ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::Echo {
+                                delay_sec: *delay_sec,
+                                decay: *decay,
+                            });
+                        }
                         if ui.button("Apply").clicked() {
                             outcome = DialogOutcome::Execute(Command::Echo {
                                 delay_sec: *delay_sec,
@@ -875,23 +955,120 @@ pub fn show_active_dialog(
                     ui.add(egui::Slider::new(order, 1..=8).text("Butterworth Order"));
                     ui.separator();
                     ui.horizontal(|ui| {
+                        let cmd = if *highpass {
+                            Command::HighPass {
+                                cutoff_hz: *cutoff_hz,
+                                order: *order,
+                            }
+                        } else {
+                            Command::LowPass {
+                                cutoff_hz: *cutoff_hz,
+                                order: *order,
+                            }
+                        };
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(cmd.clone());
+                        }
                         if ui.button("Apply").clicked() {
-                            outcome = DialogOutcome::Execute(if *highpass {
-                                Command::HighPass {
-                                    cutoff_hz: *cutoff_hz,
-                                    order: *order,
-                                }
-                            } else {
-                                Command::LowPass {
-                                    cutoff_hz: *cutoff_hz,
-                                    order: *order,
-                                }
+                            outcome = DialogOutcome::Execute(cmd);
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::RenameTrack { index, name } => {
+            egui::Window::new("Track Name")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label("Name:");
+                    ui.text_edit_singleline(name);
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("OK").clicked() {
+                            outcome = DialogOutcome::Execute(Command::RenameTrack {
+                                index: *index,
+                                name: name.clone(),
                             });
                         }
                         if ui.button("Cancel").clicked() {
                             outcome = DialogOutcome::Close;
                         }
                     });
+                });
+        }
+        ActiveDialog::MetadataEditor {
+            title,
+            artist,
+            album,
+            track_number,
+            year,
+            genre,
+            comments,
+        } => {
+            egui::Window::new("Edit Metadata Tags")
+                .collapsible(false)
+                .default_width(380.0)
+                .show(ctx, |ui| {
+                    egui::Grid::new("metadata_grid")
+                        .num_columns(2)
+                        .show(ui, |ui| {
+                            ui.label("Artist Name:");
+                            ui.text_edit_singleline(artist);
+                            ui.end_row();
+                            ui.label("Track Title:");
+                            ui.text_edit_singleline(title);
+                            ui.end_row();
+                            ui.label("Album Title:");
+                            ui.text_edit_singleline(album);
+                            ui.end_row();
+                            ui.label("Track Number:");
+                            ui.text_edit_singleline(track_number);
+                            ui.end_row();
+                            ui.label("Year:");
+                            ui.text_edit_singleline(year);
+                            ui.end_row();
+                            ui.label("Genre:");
+                            ui.text_edit_singleline(genre);
+                            ui.end_row();
+                            ui.label("Comments:");
+                            ui.text_edit_singleline(comments);
+                            ui.end_row();
+                        });
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("OK").clicked() {
+                            outcome = DialogOutcome::SaveMetadata {
+                                entries: vec![
+                                    ("ARTIST", artist.clone()),
+                                    ("TITLE", title.clone()),
+                                    ("ALBUM", album.clone()),
+                                    ("TRACKNUMBER", track_number.clone()),
+                                    ("YEAR", year.clone()),
+                                    ("GENRE", genre.clone()),
+                                    ("COMMENTS", comments.clone()),
+                                ],
+                            };
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::AboutAudacity => {
+            egui::Window::new("About Audacity")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.heading("Audacity 3.7.9 (Rust Port)");
+                    ui.label("GPL-3.0-or-later");
+                    ui.separator();
+                    if ui.button("OK").clicked() {
+                        outcome = DialogOutcome::Close;
+                    }
                 });
         }
         ActiveDialog::AddLabel { text } => {
@@ -903,7 +1080,7 @@ pub fn show_active_dialog(
                     ui.text_edit_singleline(text);
                     ui.separator();
                     ui.horizontal(|ui| {
-                        if ui.button("Add").clicked() {
+                        if ui.button("OK").clicked() {
                             outcome = DialogOutcome::Execute(Command::AddLabel {
                                 start: sel_start,
                                 end: sel_end,
@@ -917,7 +1094,7 @@ pub fn show_active_dialog(
                 });
         }
         ActiveDialog::MacroRunner { script } => {
-            egui::Window::new("Run Audacity Macro Script")
+            egui::Window::new("Macro Manager")
                 .default_width(480.0)
                 .show(ctx, |ui| {
                     ui.label("Enter Audacity macro commands (one per line):");

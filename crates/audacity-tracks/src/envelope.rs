@@ -76,6 +76,24 @@ impl Envelope {
         idx
     }
 
+    /// Inserts or updates the nearest control point within `tol_sec` of `when`.
+    pub fn insert_or_update(&mut self, when: f64, val: f64, tol_sec: f64) -> usize {
+        let t = when - self.offset;
+        let v = self.clamp(val);
+        if let Some((idx, _)) = self
+            .points
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| (a.t - t).abs().total_cmp(&(b.t - t).abs()))
+        {
+            if (self.points[idx].t - t).abs() <= tol_sec {
+                self.points[idx].val = v;
+                return idx;
+            }
+        }
+        self.insert_or_replace(when, v)
+    }
+
     pub fn delete_point(&mut self, idx: usize) {
         if idx < self.points.len() {
             self.points.remove(idx);

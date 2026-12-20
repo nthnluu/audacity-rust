@@ -132,4 +132,14 @@ impl<T> UndoManager<T> {
             .map(|e| e.short_description.as_str())
             .collect()
     }
+
+    /// Jumps directly to history index `idx` (for Audacity's interactive Undo History window).
+    pub fn jump_to(&mut self, idx: usize) -> Option<&T> {
+        if idx < self.stack.len() {
+            self.current = Some(idx);
+            self.may_consolidate = false;
+            return Some(&self.stack[idx].state);
+        }
+        None
+    }
 }

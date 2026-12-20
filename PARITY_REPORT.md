@@ -2,7 +2,7 @@
 
 - **Reference Oracle:** `Audacity-3.7.9` (`86d74c7709`)
 - **Genuinely Verified Against Real Upstream C++ / Audacity Binary:** **9 / 12** crates
-- **Generated:** `2026-12-20 18:18 UTC`
+- **Generated:** `2026-12-20 18:39 UTC`
 
 > **Honesty & Anti-Drift Notice:** Only crates whose oracle compiles unmodified `reference/audacity/` C++ sources or runs the real Audacity 3.7.9 binary (`mod-script-pipe` / `.aup3`) are marked **verified**. Crates currently tested only against hand-written C++ mirror shims are marked **needs_real_oracle** and are blocked by `evals/gate.py` until re-verified against real Audacity 3.7.9.
 
