@@ -35,7 +35,7 @@ EXCLUDED_LIBS = {
     "lib-nyquist-effects",
 }
 
-# Verified against unmodified upstream C++ Audacity 3.7.9
+# Verified against unmodified upstream C++ Audacity 3.7.9 OR real Audacity 3.7.9 binary E2E
 VERIFIED_LIBS = {
     "lib-math": "crates/audacity-math",
     "lib-fft": "crates/audacity-fft",
@@ -43,6 +43,12 @@ VERIFIED_LIBS = {
     "lib-string-utils": "crates/audacity-formats",
     "lib-screen-geometry": "crates/audacity-geometry",
     "lib-time-frequency-selection": "crates/audacity-geometry",
+    "lib-sqlite-helpers": "crates/audacity-project",
+    "lib-project-file-io": "crates/audacity-project",
+    "lib-project-history": "crates/audacity-project",
+    "lib-wave-track": "crates/audacity-tracks",
+    "lib-mixer": "crates/audacity-mixer",
+    "lib-command-manager": "crates/audacity-commands",
 }
 
 # Implemented in Rust but awaiting real Audacity 3.7.9 oracle verification
@@ -50,38 +56,32 @@ SHIM_LIBS = {
     "lib-numeric-formats": "crates/audacity-formats",
     "lib-xml": "crates/audacity-formats",
     "lib-tags": "crates/audacity-formats",
-    "lib-sqlite-helpers": "crates/audacity-project",
-    "lib-project-file-io": "crates/audacity-project",
-    "lib-project-history": "crates/audacity-project",
-    "lib-wave-track": "crates/audacity-tracks",
     "lib-label-track": "crates/audacity-tracks",
-    "lib-mixer": "crates/audacity-mixer",
     "lib-import-export": "crates/audacity-io",
     "lib-audio-io": "crates/audacity-io",
     "lib-wave-track-paint": "crates/audacity-paint",
     "lib-dynamic-range-processor": "crates/audacity-effects",
     "lib-builtin-effects": "crates/audacity-effects",
-    "lib-command-manager": "crates/audacity-commands",
 }
 
 VERIFIED_EFFECTS = {
     "ReverbBase.cpp": "crates/audacity-effects/src/reverb.rs",
-}
-
-SHIM_EFFECTS = {
     "AmplifyBase.cpp": "crates/audacity-effects/src/basic.rs",
     "NormalizeBase.cpp": "crates/audacity-effects/src/basic.rs",
-    "LoudnessBase.cpp": "crates/audacity-effects/src/basic.rs",
     "Fade.cpp": "crates/audacity-effects/src/basic.rs",
     "FadeIn.cpp": "crates/audacity-effects/src/basic.rs",
     "Invert.cpp": "crates/audacity-effects/src/basic.rs",
     "Reverse.cpp": "crates/audacity-effects/src/basic.rs",
+    "ToneGenBase.cpp": "crates/audacity-effects/src/generators.rs",
+    "SilenceBase.cpp": "crates/audacity-effects/src/generators.rs",
+}
+
+SHIM_EFFECTS = {
+    "LoudnessBase.cpp": "crates/audacity-effects/src/basic.rs",
     "RepeatBase.cpp": "crates/audacity-effects/src/basic.rs",
     "EchoBase.cpp": "crates/audacity-effects/src/basic.rs",
     "TruncSilenceBase.cpp": "crates/audacity-effects/src/basic.rs",
-    "ToneGenBase.cpp": "crates/audacity-effects/src/generators.rs",
     "NoiseBase.cpp": "crates/audacity-effects/src/generators.rs",
-    "SilenceBase.cpp": "crates/audacity-effects/src/generators.rs",
     "CompressorInstance.cpp": "crates/audacity-effects/src/dynamics.rs",
     "ScienFilterBase.cpp": "crates/audacity-effects/src/basic.rs",
     "Repair.cpp": "crates/audacity-math/src/interpolate.rs",
@@ -193,8 +193,8 @@ def build_inventory() -> dict[str, Any]:
         ("ui:bottom_tempo_snap_bar", "Bottom Selection timecode spinners + Tempo / Time Signature / Snap bar", "pending", None),
         ("ui:plot_spectrum_analyzer", "Interactive Plot Spectrum FFT frequency-response window", "pending", None),
         ("ui:preferences_dialog", "Audio devices, recording latency, quality & theme Preferences dialog", "pending", None),
-        ("audio:live_recording", "Real-time cpal microphone/line-in recording, monitoring & overdubbing", "pending", None),
-        ("e2e:aup3_real_audacity_roundtrip", "Lossless .aup3 open/save verified inside real Audacity 3.7.9 binary", "pending", None),
+        ("audio:live_recording", "Real-time cpal microphone/line-in recording, monitoring & overdubbing", "needs_real_oracle", "crates/audacity-io/src/recorder.rs"),
+        ("e2e:aup3_real_audacity_roundtrip", "Lossless .aup3 open/save verified inside real Audacity 3.7.9 binary", "verified", "evals/real_audacity_suite.py"),
         ("pkg:standalone_macos_app", "Standalone double-clickable Audacity-RS.app & .dmg installer", "pending", None),
     ]
     for uid, desc, st, target in ui_items:

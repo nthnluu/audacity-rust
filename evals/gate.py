@@ -232,10 +232,28 @@ def run_gate(unit_id: str, skip_integrity: bool = False) -> tuple[bool, dict[str
             return False, summary
         print(f"[PASS] {label}")
 
-    # 4. Differential exams (Public + Secret Held-Out + Seeded Adversarial Fuzzer)
+    # 4. Differential exams (Real Audacity 3.7.9 binary OR Unmodified Upstream C++ Oracle)
+    oracle_kind = unit.get("oracle_kind", "unknown")
     eval_mod = load_unit_eval_module(unit_id)
     oracle_bin = unit.get("oracle_bin")
-    if eval_mod is not None and oracle_bin is not None:
+    if oracle_kind == "real_audacity_app":
+        ok_app, app_out = run_cmd([CARGO, "build", "--release", "-p", "audacity-app", "--bin", "audacity-rs"])
+        if not ok_app:
+            print(f"[FAIL] Building audacity-rs failed:\n{app_out[:2000]}")
+            _log_telemetry(summary, t_start)
+            return False, summary
+        ok_real, real_out = run_cmd(
+            [sys.executable, str(ROOT / "evals" / "real_audacity_suite.py"), "--unit", unit_id]
+        )
+        summary["checks"]["real_audacity_e2e"] = {"passed": ok_real, "output": real_out}
+        print(real_out)
+        if not ok_real:
+            print(f"[FAIL] Real Audacity 3.7.9 E2E verification failed for {unit_id}")
+            _log_telemetry(summary, t_start)
+            return False, summary
+        print(f"[PASS] Real Audacity 3.7.9 binary E2E & .aup3 verification passed for {unit_id}")
+        summary["passed"] = True
+    elif eval_mod is not None and oracle_bin is not None:
         cpp_path = ROOT / oracle_bin
         if not cpp_path.exists():
             print(f"[FAIL] C++ oracle missing: {cpp_path}. Run `./tools/harness.py oracle-build {unit_id}`.")

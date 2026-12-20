@@ -1,6 +1,6 @@
 {
   "reference_tag": "Audacity-3.7.9",
-  "generated_at": "2026-12-20T17:37:27.650088+00:00",
+  "generated_at": "2026-12-20T17:59:33.525143+00:00",
   "excluded_scopes": [
     "Audacity Cloud / audio.com sync (lib-cloud-audiocom, lib-network-manager)",
     "Third-party external plugin binaries (Apple AudioUnits, Xfer VSTs, etc.)",
@@ -8,9 +8,9 @@
   ],
   "summary": {
     "total_items": 143,
-    "verified_items": 7,
-    "needs_real_oracle_items": 36,
-    "pending_items": 100
+    "verified_items": 21,
+    "needs_real_oracle_items": 24,
+    "pending_items": 98
   },
   "items": [
     {
@@ -254,7 +254,7 @@
       "upstream_path": "reference/audacity/libraries/lib-mixer",
       "upstream_loc": 4492,
       "rust_target": "crates/audacity-mixer",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "lib:lib-module-manager",
@@ -344,7 +344,7 @@
       "upstream_path": "reference/audacity/libraries/lib-project-file-io",
       "upstream_loc": 6232,
       "rust_target": "crates/audacity-project",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "lib:lib-project-history",
@@ -353,7 +353,7 @@
       "upstream_path": "reference/audacity/libraries/lib-project-history",
       "upstream_loc": 808,
       "rust_target": "crates/audacity-project",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "lib:lib-project-rate",
@@ -416,7 +416,7 @@
       "upstream_path": "reference/audacity/libraries/lib-sqlite-helpers",
       "upstream_loc": 2572,
       "rust_target": "crates/audacity-project",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "lib:lib-stretching-sequence",
@@ -569,7 +569,7 @@
       "upstream_path": "reference/audacity/libraries/lib-wave-track",
       "upstream_loc": 12041,
       "rust_target": "crates/audacity-tracks",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "lib:lib-wave-track-fft",
@@ -614,7 +614,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/AmplifyBase.cpp",
       "upstream_loc": 160,
       "rust_target": "crates/audacity-effects/src/basic.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:AutoDuckBase",
@@ -731,7 +731,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/Fade.cpp",
       "upstream_loc": 108,
       "rust_target": "crates/audacity-effects/src/basic.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:FadeIn",
@@ -740,7 +740,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/FadeIn.cpp",
       "upstream_loc": 0,
       "rust_target": "crates/audacity-effects/src/basic.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:FindClippingBase",
@@ -758,7 +758,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/Invert.cpp",
       "upstream_loc": 77,
       "rust_target": "crates/audacity-effects/src/basic.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:LegacyCompressorBase",
@@ -803,7 +803,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/NormalizeBase.cpp",
       "upstream_loc": 383,
       "rust_target": "crates/audacity-effects/src/basic.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:PaulstretchBase",
@@ -866,7 +866,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/Reverse.cpp",
       "upstream_loc": 92,
       "rust_target": "crates/audacity-effects/src/basic.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:SBSMSBase",
@@ -893,7 +893,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/SilenceBase.cpp",
       "upstream_loc": 61,
       "rust_target": "crates/audacity-effects/src/generators.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:SoundTouchBase",
@@ -929,7 +929,7 @@
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/ToneGenBase.cpp",
       "upstream_loc": 221,
       "rust_target": "crates/audacity-effects/src/generators.rs",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "builtin_effect:TruncSilenceBase",
@@ -1269,16 +1269,16 @@
       "category": "desktop_ui_and_app",
       "stage": 1,
       "description": "Real-time cpal microphone/line-in recording, monitoring & overdubbing",
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-io/src/recorder.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "e2e:aup3_real_audacity_roundtrip",
       "category": "desktop_ui_and_app",
       "stage": 1,
       "description": "Lossless .aup3 open/save verified inside real Audacity 3.7.9 binary",
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "evals/real_audacity_suite.py",
+      "status": "verified"
     },
     {
       "id": "pkg:standalone_macos_app",

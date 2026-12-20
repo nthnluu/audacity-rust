@@ -13,6 +13,7 @@ import argparse
 import json
 import math
 import os
+import select
 import shutil
 import struct
 import subprocess
@@ -50,54 +51,81 @@ def find_audacity_binary() -> Path:
     )
 
 
-def write_isolated_config(cfg_dir: Path) -> None:
-    """Writes an isolated audacity.cfg enabling mod-script-pipe and disabling cloud/welcome popups."""
+def write_isolated_config(cfg_dir: Path, audacity_bin: Path) -> None:
+    """Writes an isolated audacity.cfg enabling mod-script-pipe & disabling cloud/welcome popups."""
     cfg_dir.mkdir(parents=True, exist_ok=True)
-    cfg = """NewPrefsInitialized=1
-[Version]
-Major=3
-Minor=7
-Micro=9
-[GUI]
-ShowSplashScreen=0
-[Module]
-mod-script-pipe=1
-[ModulePath]
-mod-script-pipe=mod-script-pipe
-[Cloud]
-ShowCloudSyncPromo=0
-[Warnings]
-FirstProjectSave=0
-"""
+    modules_dir = audacity_bin.parent.parent / "modules"
+    mod_lines = ["[Module]"]
+    path_lines = ["[ModulePath]"]
+    dt_lines = ["[ModuleDateTime]"]
+
+    if modules_dir.exists():
+        for so in sorted(modules_dir.glob("mod-*.so")):
+            stem = so.stem
+            # Disable cloud/musehub popups in isolated oracle; enable mod-script-pipe & codecs!
+            enabled = 0 if stem in ("mod-cloud-audiocom", "mod-musehub-ui") else 1
+            mtime = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(so.stat().st_mtime))
+            mod_lines.append(f"{stem}={enabled}")
+            path_lines.append(f"{stem}={so.resolve()}")
+            dt_lines.append(f"{stem}={mtime}")
+    else:
+        mod_lines.append("mod-script-pipe=1")
+
+    cfg = "\n".join([
+        "PrefsVersion=1.1.1r1",
+        "NewPrefsInitialized=1",
+        "[Version]",
+        "Major=3",
+        "Minor=7",
+        "Micro=9",
+        "[GUI]",
+        "ShowSplashScreen=0",
+        "[Update]",
+        "UpdateNoticeShown=1",
+        "DefaultUpdatesChecking=0",
+        "[Warnings]",
+        "FirstProjectSave=0",
+        *mod_lines,
+        *path_lines,
+        *dt_lines,
+        "",
+    ])
     (cfg_dir / "audacity.cfg").write_text(cfg)
 
 
 class RealAudacitySession:
-    """Context manager launching real Audacity 3.7.9 with isolated config and mod-script-pipe."""
+    """Context manager launching real Audacity 3.7.9 with isolated Portable Settings & mod-script-pipe."""
 
     def __init__(self, timeout_sec: float = 25.0) -> None:
         self.timeout_sec = timeout_sec
         self.tmp_dir = Path(tempfile.mkdtemp(prefix="audacity_real_oracle_"))
+        self.portable_dir: Path | None = None
         self.proc: subprocess.Popen[str] | None = None
         self.to_pipe, self.from_pipe = pipe_paths()
+        self._to_fh: Any = None
+        self._from_fh: Any = None
 
     def __enter__(self) -> "RealAudacitySession":
         audacity_bin = find_audacity_binary()
         env = os.environ.copy()
 
-        # Isolate Audacity config from user's personal ~/Library/Application Support/audacity
+        # Remove any stale FIFOs before launch
+        for p in (self.to_pipe, self.from_pipe):
+            if p.exists():
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+
+        # On macOS, Audacity checks `<App>/Contents/Portable Settings` (FileNames.cpp:298)
+        # so the oracle is 100% isolated from ~/Library/Application Support/audacity!
         if sys.platform == "darwin":
-            cfg_dir = self.tmp_dir / "Portable Settings"
-            write_isolated_config(cfg_dir)
-            # macOS Audacity checks XDG_CONFIG_HOME / HOME for isolated config if overridden
-            fake_home = self.tmp_dir / "home"
-            mac_cfg = fake_home / "Library" / "Application Support" / "audacity"
-            write_isolated_config(mac_cfg)
-            env["HOME"] = str(fake_home)
+            self.portable_dir = audacity_bin.parent.parent / "Portable Settings"
+            write_isolated_config(self.portable_dir, audacity_bin)
             cmd = [str(audacity_bin)]
         else:
             xdg = self.tmp_dir / "xdg_config"
-            write_isolated_config(xdg / "audacity")
+            write_isolated_config(xdg / "audacity", audacity_bin)
             env["XDG_CONFIG_HOME"] = str(xdg)
             env["XDG_DATA_HOME"] = str(self.tmp_dir / "xdg_data")
             env["AUDACITY_CONFIG_DIR"] = str(xdg / "audacity")
@@ -118,7 +146,9 @@ class RealAudacitySession:
         deadline = time.time() + self.timeout_sec
         while time.time() < deadline:
             if self.to_pipe.exists() and self.from_pipe.exists():
-                time.sleep(0.4)
+                time.sleep(1.2)
+                self._to_fh = self.to_pipe.open("w", newline="")
+                self._from_fh = self.from_pipe.open("r", newline="")
                 return self
             if self.proc.poll() is not None:
                 raise RuntimeError(f"Real Audacity exited early with code {self.proc.returncode}")
@@ -130,32 +160,44 @@ class RealAudacitySession:
             "Check that mod-script-pipe.so is enabled in the isolated config."
         )
 
-    def send(self, command: str) -> str:
-        with self.to_pipe.open("w") as f:
-            f.write(command + "\n")
-            f.flush()
-        lines: list[str] = []
-        with self.from_pipe.open("r") as f:
-            for line in f:
-                lines.append(line.rstrip("\n"))
-                if line.strip() == "":
+    def send(self, command: str, cmd_timeout: float = 15.0) -> str:
+        assert self._to_fh is not None and self._from_fh is not None
+        self._to_fh.write(command + "\n")
+        self._to_fh.flush()
+        fd = self._from_fh.fileno()
+        buf = ""
+        deadline = time.time() + cmd_timeout
+        while time.time() < deadline:
+            r, _, _ = select.select([fd], [], [], 0.1)
+            if r:
+                chunk = os.read(fd, 8192).decode("utf-8", "replace")
+                if not chunk:
                     break
-        return "\n".join(lines)
+                buf += chunk
+                if "BatchCommand finished:" in buf and buf.endswith("\n\n"):
+                    break
+        return buf.strip()
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         if self.proc is not None and self.proc.poll() is None:
+            # Terminate cleanly right away so unsaved-project confirmation dialogs never block shutdown
+            self.proc.terminate()
             try:
-                if self.to_pipe.exists():
-                    self.send("Exit:")
-                    self.proc.wait(timeout=5.0)
-            except Exception:
-                pass
-            if self.proc.poll() is None:
-                self.proc.terminate()
+                self.proc.wait(timeout=3.0)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=2.0)
+        for fh in (self._to_fh, self._from_fh):
+            if fh is not None:
                 try:
-                    self.proc.wait(timeout=3.0)
-                except subprocess.TimeoutExpired:
-                    self.proc.kill()
+                    fh.close()
+                except Exception:
+                    pass
+        for p in (self.to_pipe, self.from_pipe):
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
 

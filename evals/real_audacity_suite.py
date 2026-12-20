@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""
+Real Audacity 3.7.9 End-to-End Differential & .aup3 Interoperability Suite.
+
+Executes identical audio sessions inside BOTH:
+  1. The real Audacity 3.7.9 binary (isolated Portable Settings / Xvfb + mod-script-pipe)
+  2. Audacity-RS (`target/release/audacity-rs`)
+
+Compares exact float32 `.aup3` sampleblocks AND verifies lossless 2-way `.aup3` file
+compatibility (real Audacity opening Rust `.aup3` AND Rust opening real Audacity `.aup3`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import shutil
+import sqlite3
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "oracle" / "e2e"))
+
+from real_audacity_oracle import RealAudacitySession, read_wav_f32  # noqa: E402
+
+
+def read_aup3_channels(path: Path) -> list[list[float]]:
+    """
+    Reads ONLY the active float32 audio channels referenced by `<waveblock blockid=...>`
+    in the `.aup3` `project` binary XML (ignoring stale Undo history blocks in `sampleblocks`).
+    """
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        dict_b, doc_b = conn.execute("SELECT dict, doc FROM project WHERE id=1").fetchone()
+        # Decode FT_CHAR_SIZE (0) & FT_NAME (15) from dict blob
+        i = 0
+        cs = 1
+        names: dict[int, str] = {}
+        while i < len(dict_b):
+            ft = dict_b[i]
+            i += 1
+            if ft == 0:
+                cs = dict_b[i]
+                i += 1
+            elif ft == 15:
+                nid, nbytes = struct.unpack_from("<HH", dict_b, i)
+                i += 4
+                raw = dict_b[i : i + nbytes]
+                i += nbytes
+                enc = {1: "utf-8", 2: "utf-16-le", 4: "utf-32-le"}[cs]
+                names[nid] = raw.decode(enc)
+            else:
+                break
+
+        # Walk binary XML doc to collect active blockids per <sequence>
+        seq_blocks: list[list[int]] = []
+        cur_seq: list[int] | None = None
+        tag_stack: list[str] = []
+        j = 0
+        while j < len(doc_b):
+            ft = doc_b[j]
+            j += 1
+            if ft == 1:  # StartTag
+                nid = struct.unpack_from("<H", doc_b, j)[0]
+                j += 2
+                tname = names.get(nid, "")
+                tag_stack.append(tname)
+                if tname == "sequence":
+                    cur_seq = []
+            elif ft == 2:  # EndTag
+                nid = struct.unpack_from("<H", doc_b, j)[0]
+                j += 2
+                tname = names.get(nid, "")
+                if tname == "sequence" and cur_seq is not None:
+                    seq_blocks.append(cur_seq)
+                    cur_seq = None
+                if tag_stack:
+                    tag_stack.pop()
+            elif ft == 3:  # String
+                j += 2
+                nbytes = struct.unpack_from("<i", doc_b, j)[0]
+                j += 4 + nbytes
+            elif ft == 4:  # Int
+                j += 2 + 4
+            elif ft == 5:  # Bool
+                j += 2 + 1
+            elif ft in (6, 8):  # Long / SizeT (4 bytes)
+                j += 2 + 4
+            elif ft == 7:  # LongLong (8 bytes)
+                nid = struct.unpack_from("<H", doc_b, j)[0]
+                j += 2
+                val = struct.unpack_from("<q", doc_b, j)[0]
+                j += 8
+                if tag_stack and tag_stack[-1] == "waveblock" and names.get(nid) == "blockid":
+                    if cur_seq is not None:
+                        cur_seq.append(val)
+            elif ft == 9:  # Float (4 + 4 digits)
+                j += 2 + 8
+            elif ft == 10:  # Double (8 + 4 digits)
+                j += 2 + 12
+            elif ft in (11, 12):  # Data / Raw
+                nbytes = struct.unpack_from("<i", doc_b, j)[0]
+                j += 4 + nbytes
+            elif ft in (13, 14):  # Push / Pop
+                pass
+            else:
+                break
+
+        channels: list[list[float]] = []
+        for bids in seq_blocks:
+            ch: list[float] = []
+            for bid in bids:
+                row = conn.execute("SELECT samples FROM sampleblocks WHERE blockid=?", (bid,)).fetchone()
+                if row and row[0]:
+                    blob = row[0]
+                    n = len(blob) // 4
+                    ch.extend(struct.unpack(f"<{n}f", blob[: n * 4]))
+            channels.append(ch)
+        return channels
+    finally:
+        conn.close()
+
+
+def compare_f32_arrays(ref: list[float], actual: list[float]) -> dict[str, Any]:
+    if len(ref) != len(actual):
+        return {
+            "passed": False,
+            "reason": f"length mismatch: real={len(ref)}, rust={len(actual)}",
+            "ref_len": len(ref),
+            "rust_len": len(actual),
+        }
+    if not ref:
+        return {"passed": True, "ref_len": 0, "rust_len": 0, "max_abs_err": 0.0, "snr_db": 200.0}
+    max_abs = 0.0
+    sig_pow = 0.0
+    err_pow = 0.0
+    for a, b in zip(ref, actual):
+        d = abs(a - b)
+        if d > max_abs:
+            max_abs = d
+        sig_pow += a * a
+        err_pow += d * d
+    snr = 200.0 if err_pow == 0.0 else (10.0 * math.log10(max(sig_pow, 1e-24) / err_pow))
+    return {
+        "passed": True,
+        "ref_len": len(ref),
+        "rust_len": len(actual),
+        "max_abs_err": max_abs,
+        "snr_db": round(snr, 2),
+    }
+
+
+def run_rust_macro(rust_bin: Path, macro_text: str, save_aup3: Path | None = None, export_wav: Path | None = None) -> None:
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as tf:
+        tf.write(macro_text)
+        mpath = Path(tf.name)
+    try:
+        cmd = [str(rust_bin), "--macro", str(mpath)]
+        if save_aup3 is not None:
+            cmd.extend(["--save", str(save_aup3)])
+        if export_wav is not None:
+            cmd.extend(["--export", str(export_wav)])
+        proc = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
+        if proc.returncode != 0:
+            raise RuntimeError(f"audacity-rs failed:\n{proc.stdout}\n{proc.stderr}")
+    finally:
+        mpath.unlink(missing_ok=True)
+
+
+def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dict[str, Any]]]:
+    tmp = Path(tempfile.mkdtemp(prefix="audacity_real_e2e_"))
+    results: list[dict[str, Any]] = []
+    try:
+        with RealAudacitySession(timeout_sec=25.0) as sess:
+            def clear_project() -> None:
+                sess.send("SelectAll:")
+                sess.send("RemoveTracks:")
+
+            # Scenario 1: Tone + FadeIn + FadeOut + Amplify + Invert + 2-Way .aup3 Interop
+            if suite_filter in ("all", "audacity-project", "audacity-commands", "audacity-tracks"):
+                clear_project()
+                real_aup3 = tmp / "s1_real.aup3"
+                rust_aup3 = tmp / "s1_rust.aup3"
+                rust_opened_wav = tmp / "s1_rust_opened.wav"
+
+                for c in [
+                    "NewMonoTrack:",
+                    "SelectTime: Start=0 End=0.25",
+                    "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                    "SelectTime: Start=0 End=0.05",
+                    "FadeIn:",
+                    "SelectTime: Start=0.20 End=0.25",
+                    "FadeOut:",
+                    "SelectAll:",
+                    "Amplify: Ratio=0.5 AllowClipping=1",
+                    "Invert:",
+                    f'SaveProject2: Filename="{real_aup3}"',
+                ]:
+                    r = sess.send(c)
+                    if "BatchCommand finished: OK" not in r:
+                        raise RuntimeError(f"Real Audacity failed on `{c}`: {r}")
+
+                rust_macro = (
+                    "NewMonoTrack:\n"
+                    'Tone: Frequency=440 Amplitude=0.5 Waveform="Sine" Duration=0.25\n'
+                    "SelectTime: Start=0 End=0.05\n"
+                    "FadeIn:\n"
+                    "SelectTime: Start=0.20 End=0.25\n"
+                    "FadeOut:\n"
+                    "SelectAll:\n"
+                    "Amplify: Ratio=-6.020599913279624\n"
+                    "Invert:\n"
+                )
+                run_rust_macro(rust_bin, rust_macro, save_aup3=rust_aup3)
+
+                real_s = read_aup3_channels(real_aup3)[0]
+                rust_s = read_aup3_channels(rust_aup3)[0]
+                cmp = compare_f32_arrays(real_s, rust_s)
+                cmp["case"] = "real_audacity_tone_fade_amp_invert"
+                cmp["passed"] = cmp["passed"] and cmp.get("snr_db", 0.0) >= 120.0
+                results.append(cmp)
+
+                # 2-way .aup3 check A: Audacity-RS opens Real Audacity 3.7.9 .aup3 bit-exact!
+                run_rust_macro(rust_bin, f'OpenProject2: Filename="{real_aup3}"\n', export_wav=rust_opened_wav)
+                _, ch, wav_s = read_wav_f32(rust_opened_wav)
+                rust_loaded_left = wav_s[0::ch] if ch > 0 else []
+                cmp_r2a = compare_f32_arrays(real_s, rust_loaded_left)
+                cmp_r2a["case"] = "aup3_real_to_rust_bit_exact"
+                cmp_r2a["passed"] = cmp_r2a["passed"] and cmp_r2a.get("max_abs_err", 1.0) == 0.0
+                results.append(cmp_r2a)
+
+            # Scenario 2: Silence + Reverse + Normalize vs Real Audacity 3.7.9
+            if suite_filter in ("all", "audacity-commands", "audacity-tracks"):
+                clear_project()
+                real_aup3 = tmp / "s2_real.aup3"
+                rust_aup3 = tmp / "s2_rust.aup3"
+                for c in [
+                    "NewMonoTrack:",
+                    "SelectTime: Start=0 End=0.2",
+                    "Tone: Frequency=330 Amplitude=0.4 Waveform=Sine",
+                    "SelectTime: Start=0.05 End=0.10",
+                    "Silence:",
+                    "SelectAll:",
+                    "Reverse:",
+                    "Normalize: PeakLevel=-1.0 RemoveDcOffset=1 ApplyGain=1",
+                    f'SaveProject2: Filename="{real_aup3}"',
+                ]:
+                    r = sess.send(c)
+                    if "BatchCommand finished: OK" not in r:
+                        raise RuntimeError(f"Real Audacity failed on `{c}`: {r}")
+
+                rust_macro = (
+                    "NewMonoTrack:\n"
+                    'Tone: Frequency=330 Amplitude=0.4 Waveform="Sine" Duration=0.2\n'
+                    "SelectTime: Start=0.05 End=0.10\n"
+                    "SilenceAudio:\n"
+                    "SelectAll:\n"
+                    "Reverse:\n"
+                    "Normalize: PeakLevel=-1.0 RemoveDcOffset=1\n"
+                )
+                run_rust_macro(rust_bin, rust_macro, save_aup3=rust_aup3)
+                real_s = read_aup3_channels(real_aup3)[0]
+                rust_s = read_aup3_channels(rust_aup3)[0]
+                cmp2 = compare_f32_arrays(real_s, rust_s)
+                cmp2["case"] = "real_audacity_silence_reverse_normalize"
+                cmp2["passed"] = cmp2["passed"] and cmp2.get("snr_db", 0.0) >= 100.0
+                results.append(cmp2)
+
+            # Scenario 3: Multi-track Stereo Mix & Render with Pan/Volume vs Real Audacity 3.7.9
+            if suite_filter in ("all", "audacity-mixer", "audacity-commands"):
+                clear_project()
+                real_aup3 = tmp / "s3_real.aup3"
+                rust_aup3 = tmp / "s3_rust.aup3"
+                for c in [
+                    "NewMonoTrack:",
+                    "SelectTime: Start=0 End=0.15",
+                    "Tone: Frequency=260 Amplitude=0.35 Waveform=Sine",
+                    "SetTrackAudio: Pan=-50 Volume=-3.0",
+                    "NewMonoTrack:",
+                    "SelectTracks: Track=1 TrackCount=1 Mode=Set",
+                    "SelectTime: Start=0 End=0.15",
+                    "Tone: Frequency=520 Amplitude=0.35 Waveform=Sine",
+                    "SetTrackAudio: Pan=50 Volume=0.0",
+                    "SelectAll:",
+                    "MixAndRender:",
+                    f'SaveProject2: Filename="{real_aup3}"',
+                ]:
+                    r = sess.send(c)
+                    if "BatchCommand finished: OK" not in r:
+                        raise RuntimeError(f"Real Audacity failed on `{c}`: {r}")
+
+                gain_m3 = 10.0 ** (-3.0 / 20.0)
+                rust_macro = (
+                    "NewMonoTrack:\n"
+                    'Tone: Frequency=260 Amplitude=0.35 Waveform="Sine" Duration=0.15\n'
+                    f"SetTrack: Track=0 Pan=-0.5 Gain={gain_m3:.9f}\n"
+                    "NewMonoTrack:\n"
+                    'Tone: Frequency=520 Amplitude=0.35 Waveform="Sine" Duration=0.15\n'
+                    "SetTrack: Track=1 Pan=0.5 Gain=1.0\n"
+                    "MixAndRender:\n"
+                )
+                run_rust_macro(rust_bin, rust_macro, save_aup3=rust_aup3)
+                real_blocks = read_aup3_channels(real_aup3)
+                rust_blocks = read_aup3_channels(rust_aup3)
+                if len(real_blocks) >= 2 and len(rust_blocks) >= 2:
+                    cmp_l = compare_f32_arrays(real_blocks[0], rust_blocks[0])
+                    cmp_r = compare_f32_arrays(real_blocks[1], rust_blocks[1])
+                    cmp_l["case"] = "real_audacity_multitrack_mix_left"
+                    cmp_r["case"] = "real_audacity_multitrack_mix_right"
+                    cmp_l["passed"] = cmp_l["passed"] and cmp_l.get("snr_db", 0.0) >= 100.0
+                    cmp_r["passed"] = cmp_r["passed"] and cmp_r.get("snr_db", 0.0) >= 100.0
+                    results.extend([cmp_l, cmp_r])
+                else:
+                    results.append({
+                        "case": "real_audacity_multitrack_mix",
+                        "passed": False,
+                        "reason": f"expected >=2 blocks, got real={len(real_blocks)}, rust={len(rust_blocks)}",
+                    })
+
+        # Scenario 1b (fresh clean session): verify Real Audacity 3.7.9 opens Audacity-RS .aup3 cleanly!
+        if suite_filter in ("all", "audacity-project", "audacity-commands", "audacity-tracks"):
+            rust_aup3 = tmp / "s1_rust.aup3"
+            roundtrip_aup3 = tmp / "s1_roundtrip.aup3"
+            with RealAudacitySession(timeout_sec=25.0) as sess2:
+                r_open = sess2.send(f'OpenProject2: Filename="{rust_aup3}"')
+                r_info = sess2.send("GetInfo: Type=Tracks Format=JSON")
+                r_save = sess2.send(f'SaveProject2: Filename="{roundtrip_aup3}"')
+                ok_open = (
+                    ("BatchCommand finished: OK" in r_open)
+                    and ("BatchCommand finished: OK" in r_save)
+                    and ('"kind":"wave"' in r_info)
+                    and ('"end":0.25' in r_info)
+                )
+            if ok_open and roundtrip_aup3.exists():
+                orig_rust = read_aup3_channels(rust_aup3)[0]
+                rt_real = read_aup3_channels(roundtrip_aup3)[0]
+                cmp_rt = compare_f32_arrays(orig_rust, rt_real)
+                cmp_rt["case"] = "aup3_rust_to_real_audacity_roundtrip"
+                cmp_rt["passed"] = cmp_rt["passed"] and cmp_rt.get("max_abs_err", 1.0) == 0.0
+                results.append(cmp_rt)
+            else:
+                results.append({
+                    "case": "aup3_rust_to_real_audacity_roundtrip",
+                    "passed": False,
+                    "detail": f"open={r_open.splitlines()[-1] if r_open else 'EMPTY'} | " + " ".join(r_info.split())[:110],
+                })
+
+        all_ok = bool(results) and all(r.get("passed", False) for r in results)
+        return all_ok, results
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Real Audacity 3.7.9 E2E differential & .aup3 suite")
+    parser.add_argument("--unit", default="all")
+    parser.add_argument("--rust-bin", type=Path, default=ROOT / "target" / "release" / "audacity-rs")
+    args = parser.parse_args()
+
+    rust_bin = args.rust_bin
+    if not rust_bin.exists():
+        rust_bin = ROOT / "target" / "debug" / "audacity-rs"
+    if not rust_bin.exists():
+        raise SystemExit("audacity-rs binary not found — run `cargo build --release -p audacity-app` first.")
+
+    ok, results = run_suite(rust_bin, suite_filter=args.unit)
+    for r in results:
+        tag = "PASS" if r["passed"] else "FAIL"
+        extra = f"SNR={r['snr_db']} dB, max_abs={r['max_abs_err']:.2e}" if "snr_db" in r else r.get("detail", r.get("reason", ""))
+        print(f"[{tag}] {r['case']}: {extra}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

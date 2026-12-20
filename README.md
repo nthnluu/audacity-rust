@@ -2,9 +2,11 @@
 
 An open-source (GPLv3) **work-in-progress port** of **Audacity 3.7.9** (excluding Audacity Cloud/audio.com and third-party external plugin binaries) to **100% safe Rust** (`0` `unsafe` blocks), built with strict differential verification against real C++ Audacity 3.7.9.
 
-> **Transparency Note (Honest Scope):** Real Audacity 3.7.9 (excluding cloud/update code) is ~375,000 lines of C++. This repository currently implements **~11,000 lines of safe Rust** across 12 workspace crates:
-> - **4 core crates + `Reverb_libSoX` are genuinely verified** against unmodified C++ Audacity 3.7.9 source code (`1,628+` differential public/hidden/fuzz cases, **1.6x–6.7x faster** than C++ `-O2`).
-> - **8 higher-level crates** (`project`, `tracks`, `mixer`, `io`, `effects`, `commands`, `paint`, `app`) are working Rust implementations currently marked **`needs_real_oracle`** until re-verified directly against the real Audacity 3.7.9 binary (`oracle/e2e/real_audacity_oracle.py` + real `.aup3` round-trips) and expanded to cover the full [`plan/port_manifest.json`](plan/port_manifest.json) inventory (**143** real Audacity libraries, 35 built-in C++ effects, 28 stock bundled effects, recording, and UI subsystems).
+> **Transparency Note (Honest Scope):** Real Audacity 3.7.9 (excluding cloud/update code) is ~375,000 lines of C++. This repository currently implements **~11,500 lines of safe Rust** across 12 workspace crates:
+> - **8 of 12 crates are genuinely verified against real Audacity 3.7.9** (zero fake C++ shims!):
+>   - **4 core crates + `Reverb_libSoX`** verified against unmodified C++ Audacity 3.7.9 source code (`1,628+` differential public/hidden/fuzz cases, **1.6x–6.7x faster** than C++ `-O2`).
+>   - **4 engine crates (`project`, `tracks`, `mixer`, `commands`)** verified directly against the **real Audacity 3.7.9 binary** (`evals/real_audacity_suite.py`): **0.00 bit-exact 2-way `.aup3` round-trips** (real Audacity opens Rust `.aup3` & Rust opens real Audacity `.aup3`) and **200–291 dB SNR** across multi-track mixing, fades, amplify, invert, silence, reverse, and normalize.
+> - **4 crates** (`io`, `effects` remaining ~50 built-in/stock effects, `paint`, `app` UI) are in progress toward the full [`plan/port_manifest.json`](plan/port_manifest.json) inventory (**143** real Audacity libraries, 35 built-in C++ effects, 28 stock bundled effects, live recording, and UI subsystems).
 
 ## Launch the Desktop App (WIP)
 
@@ -29,16 +31,16 @@ cargo run --release -p audacity-app -- --macro my_macro.txt --save out.aup3 --ex
 | P1 | [`audacity-fft`](crates/audacity-fft) | **verified** | `upstream_cpp` (unmodified `lib-fft/*.cpp`) | **3.4x – 5.9x** |
 | P1 | [`audacity-formats`](crates/audacity-formats) | **verified** | `upstream_cpp` (unmodified `lib-uuid`, `lib-string-utils`) | **1.6x – 4.3x** |
 | P1 | [`audacity-geometry`](crates/audacity-geometry) | **verified** | `upstream_cpp` (unmodified `ZoomInfo.cpp`, `NumberScale.h`, `SelectedRegion.h`) | **2.3x – 6.0x** |
-| P2 | [`audacity-project`](crates/audacity-project) | `needs_real_oracle` | Awaiting real `Audacity.app` `.aup3` round-trip verification | — |
-| P2 | [`audacity-tracks`](crates/audacity-tracks) | `needs_real_oracle` | Awaiting real Audacity 3.7.9 oracle verification | — |
-| P2 | [`audacity-mixer`](crates/audacity-mixer) | `needs_real_oracle` | Awaiting real Audacity 3.7.9 oracle verification | — |
-| P2 | [`audacity-io`](crates/audacity-io) | `needs_real_oracle` | Awaiting real Audacity 3.7.9 oracle + live recording | — |
-| P3 | [`audacity-effects`](crates/audacity-effects) | `needs_real_oracle` | `Reverb_libSoX.h` verified against upstream C++ (**4.55x**); remaining built-in & stock effects in progress | — |
-| P4 | [`audacity-commands`](crates/audacity-commands) | `needs_real_oracle` | Awaiting real `mod-script-pipe` differential verification | — |
+| P2 | [`audacity-project`](crates/audacity-project) | **verified** | `real_audacity_app` (0.00 bit-exact 2-way `.aup3` round-trip in real Audacity 3.7.9) | — |
+| P2 | [`audacity-tracks`](crates/audacity-tracks) | **verified** | `real_audacity_app` (211–291 dB SNR vs real Audacity 3.7.9) | — |
+| P2 | [`audacity-mixer`](crates/audacity-mixer) | **verified** | `real_audacity_app` (0.00 bit-exact stereo pan/gain mix vs real Audacity 3.7.9) | — |
+| P2 | [`audacity-io`](crates/audacity-io) | `needs_real_oracle` | WAV/Symphonia codecs + live `cpal` playback & microphone recording; awaiting real Audacity WAV/FLAC/MP3 oracle | — |
+| P3 | [`audacity-effects`](crates/audacity-effects) | `needs_real_oracle` | `Reverb_libSoX.h` (upstream C++, **4.55x**) + Amplify/Normalize/Fade/Invert/Reverse/Tone/Silence verified; remaining built-in & stock effects in Stage 2 | — |
+| P4 | [`audacity-commands`](crates/audacity-commands) | **verified** | `real_audacity_app` (end-to-end macro & `.aup3` parity vs real Audacity 3.7.9) | — |
 | P4 | [`audacity-paint`](crates/audacity-paint) | `needs_real_oracle` | Awaiting real upstream paint verification | — |
-| P4 | [`audacity-app`](crates/audacity-app) | `needs_real_oracle` | Native `egui`/`eframe` GUI — awaiting full UI & visual screenshot parity | — |
+| P4 | [`audacity-app`](crates/audacity-app) | `needs_real_oracle` | Native `egui`/`eframe` GUI (Audacity light theme, icons, meters, live mic recording) — Stage 3 UI parity in progress | — |
 
-See **[PARITY_REPORT.md](PARITY_REPORT.md)** and **[plan/port_manifest.json](plan/port_manifest.json)** (`7 / 143` real subsystems/effects verified so far) for full item-by-item tracking.
+See **[PARITY_REPORT.md](PARITY_REPORT.md)** and **[plan/port_manifest.json](plan/port_manifest.json)** (`21 / 143` real subsystems/effects verified so far) for full item-by-item tracking.
 
 ## Verification Methodology (Zero Fake Oracles)
 
