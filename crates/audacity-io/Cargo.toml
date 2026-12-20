@@ -1,0 +1,22 @@
+[package]
+name = "audacity-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "WAV (16/24/32f) import/export, multi-format decoding (FLAC/MP3/OGG/AIFF via symphonia), real-time cpal audio playback, and VU peak/RMS metering."
+
+[dependencies]
+audacity-tracks = { path = "../audacity-tracks" }
+cpal = "0.15"
+serde_json = { workspace = true, optional = true }
+symphonia = { version = "0.5", features = ["all-codecs", "all-formats"] }
+
+[[bin]]
+name = "audacity-io-oracle"
+path = "src/bin/audacity_io_oracle.rs"
+required-features = ["oracle-bin"]
+
+[features]
+default = ["oracle-bin"]
+oracle-bin = ["dep:serde_json"]

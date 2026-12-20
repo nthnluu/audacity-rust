@@ -1,8 +1,8 @@
 # Audacity-RS Parity & Benchmark Report
 
 - **Reference Oracle:** `Audacity-3.7.9` (`86d74c7709`)
-- **Verified Units:** **7 / 12**
-- **Generated:** `2026-12-20 05:15 UTC`
+- **Verified Units:** **8 / 12**
+- **Generated:** `2026-12-20 05:17 UTC`
 
 ## Module Verification Matrix
 
@@ -15,7 +15,7 @@
 | P2 | `audacity-project` | **verified** | 901 | 7/7 (100.0%) | 8/8 (100.0%) | 110/110 (100.0%) | 3 |
 | P2 | `audacity-tracks` | **verified** | 656 | 6/6 (100.0%) | 7/7 (100.0%) | 140/140 (100.0%) | 1 |
 | P2 | `audacity-mixer` | **verified** | 201 | 7/7 (100.0%) | 4/4 (100.0%) | 160/160 (100.0%) | 1 |
-| P2 | `audacity-io` | **pending** | - | - | - | - | 0 |
+| P2 | `audacity-io` | **verified** | 480 | 7/7 (100.0%) | 8/8 (100.0%) | 160/160 (100.0%) | 2 |
 | P3 | `audacity-effects` | **pending** | - | - | - | - | 0 |
 | P4 | `audacity-commands` | **pending** | - | - | - | - | 0 |
 | P4 | `audacity-paint` | **pending** | - | - | - | - | 0 |
@@ -42,3 +42,5 @@
 | `audacity-project` | calc_summary_131k_block | 101.38 | 15.62 | **6.49x** |
 | `audacity-tracks` | envelope_exp_65k_samples | 18.09 | 5.59 | **3.23x** |
 | `audacity-mixer` | mix_2tracks_resample_32k | 93.04 | 16.62 | **5.60x** |
+| `audacity-io` | wav_encode_i16_stereo_16k | 28.36 | 7.21 | **3.93x** |
+| `audacity-io` | meter_peak_rms_16k_x10 | 124.41 | 18.84 | **6.60x** |

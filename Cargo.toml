@@ -8,6 +8,7 @@ members = [
     "crates/audacity-project",
     "crates/audacity-tracks",
     "crates/audacity-mixer",
+    "crates/audacity-io",
 ]
 
 [workspace.package]

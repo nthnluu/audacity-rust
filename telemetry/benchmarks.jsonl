@@ -5,3 +5,4 @@
 {"timestamp": "2026-12-20T05:10:36.778369+00:00", "unit": "audacity-project", "rounds": 5, "workloads": [{"workload": "calc_summary_131k_block", "cpp_median_ms": 101.384, "rust_median_ms": 15.618, "speedup": 6.492}]}
 {"timestamp": "2026-12-20T05:13:31.479251+00:00", "unit": "audacity-tracks", "rounds": 5, "workloads": [{"workload": "envelope_exp_65k_samples", "cpp_median_ms": 18.09, "rust_median_ms": 5.592, "speedup": 3.235}]}
 {"timestamp": "2026-12-20T05:15:07.752539+00:00", "unit": "audacity-mixer", "rounds": 5, "workloads": [{"workload": "mix_2tracks_resample_32k", "cpp_median_ms": 93.041, "rust_median_ms": 16.62, "speedup": 5.598}]}
+{"timestamp": "2026-12-20T05:17:36.751216+00:00", "unit": "audacity-io", "rounds": 5, "workloads": [{"workload": "wav_encode_i16_stereo_16k", "cpp_median_ms": 28.362, "rust_median_ms": 7.212, "speedup": 3.933}, {"workload": "meter_peak_rms_16k_x10", "cpp_median_ms": 124.409, "rust_median_ms": 18.839, "speedup": 6.604}]}
