@@ -1,0 +1,20 @@
+[package]
+name = "audacity-mixer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Multi-track audio mixer, Audacity 3.7.9 linear balance pan law, mute/solo routing, sample-rate conversion, and mix-and-render."
+
+[dependencies]
+audacity-tracks = { path = "../audacity-tracks" }
+serde_json = { workspace = true, optional = true }
+
+[[bin]]
+name = "audacity-mixer-oracle"
+path = "src/bin/audacity_mixer_oracle.rs"
+required-features = ["oracle-bin"]
+
+[features]
+default = ["oracle-bin"]
+oracle-bin = ["dep:serde_json"]

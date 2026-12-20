@@ -45,6 +45,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "audacity-mixer"
+version = "0.1.0"
+dependencies = [
+ "audacity-tracks",
+ "serde_json",
+]
+
+[[package]]
 name = "audacity-project"
 version = "0.1.0"
 dependencies = [

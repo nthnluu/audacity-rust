@@ -153,7 +153,7 @@
         "audacity-math",
         "audacity-tracks"
       ],
-      "status": "pending",
+      "status": "verified",
       "crate_path": "crates/audacity-mixer",
       "cpp_sources": [
         "reference/audacity/libraries/lib-mixer/Mix.cpp",
@@ -162,7 +162,7 @@
       "oracle_bin": "oracle/build/oracle_audacity_mixer",
       "rust_oracle_bin": "audacity-mixer-oracle",
       "max_attempts": 8,
-      "attempts": 0
+      "attempts": 1
     },
     {
       "id": "audacity-io",
