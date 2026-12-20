@@ -78,6 +78,7 @@ pub struct TimelineEvents {
     pub commands: Vec<Command>,
     pub set_ruler_mode: Option<RulerMode>,
     pub toggle_looping: bool,
+    pub open_edit_labels: bool,
     pub mix_dirty: bool,
 }
 
@@ -1183,6 +1184,7 @@ pub fn draw_label_track(
     labels: &LabelTrack,
     zoom: &ZoomInfo,
     light_theme: bool,
+    events: &mut TimelineEvents,
 ) {
     if labels.labels.is_empty() {
         return;
@@ -1226,7 +1228,7 @@ pub fn draw_label_track(
         );
 
         let w = ui.available_width().max(120.0);
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::click());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, canvas_bg);
         for lbl in &labels.labels {
@@ -1246,6 +1248,17 @@ pub fn draw_label_track(
                 egui::FontId::proportional(11.0),
                 Color32::WHITE,
             );
+            if resp.clicked() {
+                if let Some(pos) = resp.interact_pointer_pos() {
+                    if tag_rect.contains(pos) {
+                        events.new_selection = Some((lbl.t0, lbl.t1));
+                        events.seek_to = Some(lbl.t0);
+                    }
+                }
+            }
+            if resp.double_clicked() {
+                events.open_edit_labels = true;
+            }
         }
         painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, panel_border));
     });

@@ -6,6 +6,7 @@
 //! timeline interactions.
 
 pub mod dialogs;
+pub mod panels;
 pub mod timeline;
 
 use std::collections::HashMap;
@@ -26,6 +27,10 @@ use audacity_io::{
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, TextureHandle, Vec2};
 
 use crate::dialogs::{show_active_dialog, ActiveDialog, DialogOutcome};
+use crate::panels::{
+    draw_edit_labels_dialog, draw_export_dialog, draw_mixer_board, draw_preferences_window,
+    ExportAction, ExportDialogState, PreferencesState,
+};
 use crate::timeline::{
     draw_label_track, draw_live_recording_lane, draw_time_ruler, draw_track_lane, format_timecode,
     DragState, EditTool, RulerMode, TimelineEvents, TrackViewMode, LEFT_GUTTER_WIDTH,
@@ -66,6 +71,10 @@ pub struct AudacityApp {
     pub focused_track: usize,
     pub active_tool: EditTool,
     pub active_dialog: ActiveDialog,
+    pub export_dialog: ExportDialogState,
+    pub preferences: PreferencesState,
+    pub show_mixer_board: bool,
+    pub show_edit_labels: bool,
     pub light_theme: bool,
     pub show_history: bool,
     pub show_clipping: bool,
@@ -108,6 +117,10 @@ impl AudacityApp {
             focused_track: 0,
             active_tool: EditTool::Selection,
             active_dialog: ActiveDialog::None,
+            export_dialog: ExportDialogState::default(),
+            preferences: PreferencesState::default(),
+            show_mixer_board: false,
+            show_edit_labels: false,
             light_theme: true,
             show_history: false,
             show_clipping: false,
@@ -262,7 +275,9 @@ impl AudacityApp {
         } else {
             self.session.selection.t1()
         };
-        let t1 = raw_end.min(t0 + 6.0).max(t0 + 0.05);
+        let t1 = raw_end
+            .min(t0 + self.preferences.preview_length_sec.max(0.5))
+            .max(t0 + 0.05);
         self.paused = false;
         self.previewing = true;
         match self.player.play_range(t0, Some(t1)) {
@@ -734,7 +749,12 @@ impl AudacityApp {
                         ui.close_menu();
                     }
                 });
-                ui.menu_button("Export Audio", |ui| {
+                if ui.button("Export Audio...").clicked() {
+                    self.export_dialog.sample_rate = self.session.sample_rate.round() as u32;
+                    self.export_dialog.open = true;
+                    ui.close_menu();
+                }
+                ui.menu_button("Export Other", |ui| {
                     if ui.button("WAV (32-bit Float)...").clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .add_filter("WAV Audio", &["wav"])
@@ -844,10 +864,18 @@ impl AudacityApp {
                         };
                         ui.close_menu();
                     }
+                    if ui.button("Edit Labels...").clicked() {
+                        self.show_edit_labels = true;
+                        ui.close_menu();
+                    }
                 });
                 ui.separator();
                 if ui.button("Metadata...").clicked() {
                     self.open_metadata_dialog();
+                    ui.close_menu();
+                }
+                if ui.button("Preferences...").clicked() {
+                    self.preferences.open = true;
                     ui.close_menu();
                 }
             });
@@ -965,6 +993,12 @@ impl AudacityApp {
                 });
                 ui.separator();
                 if ui.checkbox(&mut self.show_history, "History...").changed() {
+                    ui.close_menu();
+                }
+                if ui
+                    .checkbox(&mut self.show_mixer_board, "Mixer Board...")
+                    .changed()
+                {
                     ui.close_menu();
                 }
                 ui.menu_button("Timeline", |ui| {
@@ -2106,6 +2140,11 @@ impl AudacityApp {
             } else if key(egui::Key::Num3) || key(egui::Key::Minus) {
                 self.zoom.zoom_by(1.0 / 1.5);
                 self.spec_cache.clear();
+            } else if shift && key(egui::Key::E) {
+                self.export_dialog.sample_rate = self.session.sample_rate.round() as u32;
+                self.export_dialog.open = true;
+            } else if key(egui::Key::Comma) {
+                self.preferences.open = true;
             } else if key(egui::Key::E) {
                 self.zoom_to_selection(screen_w);
             } else if key(egui::Key::F) {
@@ -2173,11 +2212,12 @@ impl AudacityApp {
             let start = self.session.selection.t0().min(t);
             self.set_selection(start, t);
         } else if key(egui::Key::Comma) {
-            let t = (self.player.playhead_seconds() - 1.0).max(0.0);
+            let t = (self.player.playhead_seconds() - self.preferences.short_seek_sec).max(0.0);
             self.player.seek_seconds(t);
             self.set_selection(t, t);
         } else if key(egui::Key::Period) {
-            let t = (self.player.playhead_seconds() + 1.0).min(self.session.duration_sec());
+            let t = (self.player.playhead_seconds() + self.preferences.short_seek_sec)
+                .min(self.session.duration_sec());
             self.player.seek_seconds(t);
             self.set_selection(t, t);
         } else if key(egui::Key::ArrowLeft) {
@@ -2476,7 +2516,13 @@ impl AudacityApp {
                                 self.light_theme,
                             );
                         }
-                        draw_label_track(ui, &self.session.labels, &self.zoom, self.light_theme);
+                        draw_label_track(
+                            ui,
+                            &self.session.labels,
+                            &self.zoom,
+                            self.light_theme,
+                            &mut events,
+                        );
                     });
 
                     // Horizontal timeline pan scrollbar when project has audio
@@ -2530,11 +2576,74 @@ impl AudacityApp {
             self.looping = !self.looping;
             self.player.set_looping(self.looping);
         }
+        if events.open_edit_labels {
+            self.show_edit_labels = true;
+        }
         for cmd in events.commands {
             self.dispatch(cmd);
         }
         if events.mix_dirty {
             self.refresh_mix_and_meters();
+        }
+
+        // UI-5 floating panels & dialogs: Preferences, Unified Export Audio, Mixer Board, Edit Labels
+        let mut sel_out = self.player.output_device_name().map(str::to_owned);
+        let mut sel_in = self.recorder.input_device_name().map(str::to_owned);
+        let mut devices_changed = false;
+        draw_preferences_window(
+            ctx,
+            &mut self.preferences,
+            &mut self.light_theme,
+            &mut self.show_clipping,
+            &mut self.show_rms,
+            &mut self.ruler_mode,
+            &mut self.session.sample_rate,
+            &mut sel_out,
+            &mut sel_in,
+            &mut devices_changed,
+        );
+        if devices_changed {
+            self.player.set_output_device(sel_out);
+            self.recorder.set_input_device(sel_in);
+        }
+
+        if self.export_dialog.open {
+            let (mix_l, mix_r) = self.session.mix_stereo();
+            match draw_export_dialog(
+                ctx,
+                &mut self.export_dialog,
+                &mix_l,
+                &mix_r,
+                self.session.sample_rate,
+                self.session.selection.t0(),
+                self.session.selection.t1(),
+            ) {
+                ExportAction::None => {}
+                ExportAction::OpenMetadata => self.open_metadata_dialog(),
+                ExportAction::Exported(_) => self.status_message = "Stopped.".into(),
+                ExportAction::Error(err) => self.status_message = format!("Error: {err}"),
+            }
+        }
+
+        if draw_mixer_board(
+            ctx,
+            &mut self.show_mixer_board,
+            &mut self.session.tracks,
+            self.light_theme,
+        ) {
+            self.refresh_mix_and_meters();
+        }
+
+        if draw_edit_labels_dialog(
+            ctx,
+            &mut self.show_edit_labels,
+            &mut self.session.labels,
+            self.session.selection.t0(),
+            self.session.selection.t1(),
+        ) {
+            self.dispatch(Command::CommitHistory {
+                description: "Edit Labels".into(),
+            });
         }
 
         // Active modal dialog
@@ -2702,6 +2811,15 @@ mod tests {
             let out_dlg = ctx.run(egui::RawInput::default(), |c| app.render_ui(c));
             assert!(!out_dlg.shapes.is_empty());
         }
+
+        // Frame N+1: Verify UI-5 Preferences, Export Audio, Mixer Board, and Edit Labels render cleanly
+        app.active_dialog = ActiveDialog::None;
+        app.preferences.open = true;
+        app.export_dialog.open = true;
+        app.show_mixer_board = true;
+        app.show_edit_labels = true;
+        let out_ui5 = ctx.run(egui::RawInput::default(), |c| app.render_ui(c));
+        assert!(!out_ui5.shapes.is_empty());
     }
 
     #[test]
