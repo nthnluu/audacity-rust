@@ -221,12 +221,13 @@
         "audacity-io",
         "audacity-effects"
       ],
-      "status": "pending",
+      "status": "in_progress",
       "crate_path": "crates/audacity-commands",
       "cpp_sources": [
-        "reference/audacity/modules/scripting/mod-script-pipe/ScripterCallback.cpp"
+        "reference/audacity/modules/scripting/mod-script-pipe/ScripterCallback.cpp",
+        "reference/audacity/src/commands/CommandBuilder.cpp"
       ],
-      "oracle_bin": "oracle/e2e/run_audacity_macro.py",
+      "oracle_bin": "oracle/build/oracle_audacity_commands",
       "rust_oracle_bin": "audacity-commands-oracle",
       "max_attempts": 8,
       "attempts": 0
