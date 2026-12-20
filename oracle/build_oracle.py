@@ -94,9 +94,48 @@ def build_audacity_fft() -> Path:
     return out
 
 
+def build_audacity_formats() -> Path:
+    BUILD.mkdir(parents=True, exist_ok=True)
+    out = BUILD / "oracle_audacity_formats"
+    lib_uuid = REF / "libraries" / "lib-uuid"
+    lib_str = REF / "libraries" / "lib-string-utils"
+    cmd = [
+        "clang++",
+        *detect_macos_sdk_flags(),
+        "-std=c++17",
+        "-O2",
+        "-ffp-contract=off",
+        "-Wno-deprecated-declarations",
+        "-DUSE_LIBUUID",
+        "-DUUID_API=",
+        "-DSTRING_UTILS_API=",
+        f"-I{COMPAT}",
+        f"-I{lib_uuid}",
+        f"-I{lib_str}",
+        f"-I{SHIMS}",
+        str(SHIMS / "oracle_audacity_formats.cpp"),
+        str(lib_uuid / "Uuid.cpp"),
+        str(lib_str / "FromChars.cpp"),
+        str(lib_str / "ToChars.cpp"),
+        str(lib_str / "UrlEncode.cpp"),
+        str(lib_str / "UrlDecode.cpp"),
+        str(lib_str / "UriParser.cpp"),
+        "-o",
+        str(out),
+    ]
+    print("Compiling C++ reference oracle for audacity-formats...")
+    proc = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
+    if proc.returncode != 0:
+        print(proc.stderr)
+        raise SystemExit(proc.returncode)
+    print(f"Built {out.relative_to(ROOT)}")
+    return out
+
+
 BUILDERS = {
     "audacity-math": build_audacity_math,
     "audacity-fft": build_audacity_fft,
+    "audacity-formats": build_audacity_formats,
 }
 
 

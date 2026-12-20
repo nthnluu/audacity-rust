@@ -1,6 +1,7 @@
 {
   "evals/gate.py": "950ac9d59e71bc58f7aa6adc11e946e0f3ebab168f2ec250725e6bcd0078956c",
   "evals/suites/audacity_fft.py": "dea4a9f596faf85a1cd30b4317fc787ca958f34ca268e0a9e52571c484b9bd2c",
+  "evals/suites/audacity_formats.py": "bc7f2cf15166f6a6386ac9bb690a9fcc784e70f51ca10149b86cecf57f4440bb",
   "evals/suites/audacity_math.py": "4bd938b65699e50c1dd8e0c3ac46c8ea41c2918fa85feb4a74749d19c9ec2645",
   "plan/tolerances.json": "eb66782ead3e7a7a835ba08404ccab7420dc50a12cf9a1b43bb8db2c1c197207"
 }
