@@ -497,6 +497,7 @@ dependencies = [
 name = "audacity-effects"
 version = "0.1.0"
 dependencies = [
+ "audacity-fft",
  "audacity-math",
  "serde_json",
 ]

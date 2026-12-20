@@ -13,8 +13,9 @@ use std::path::PathBuf;
 
 use audacity_commands::{Command, ProjectSession};
 use audacity_effects::{
-    measure_contrast_rms_db, BassTrebleParams, CompressorParams, DistortionParams, NoiseKind,
-    PhaserParams, ReverbParams, WahwahParams, Waveform,
+    analyze_measure_rms, measure_contrast_rms_db, AutoDuckParams, BassTrebleParams,
+    CompressorParams, DelayParams, DistortionParams, NoiseKind, NoiseReductionParams, PhaserParams,
+    ReverbParams, WahwahParams, Waveform,
 };
 use audacity_fft::WindowFunc;
 use audacity_geometry::ZoomInfo;
@@ -160,6 +161,19 @@ impl AudacityApp {
                 | Command::Tremolo { .. }
                 | Command::NoiseGate { .. }
                 | Command::NotchFilter { .. }
+                | Command::ClickRemoval { .. }
+                | Command::GraphicEq { .. }
+                | Command::FilterCurveEq { .. }
+                | Command::NoiseReduction { .. }
+                | Command::Paulstretch { .. }
+                | Command::ChangePitch { .. }
+                | Command::ChangeTempo { .. }
+                | Command::AutoDuck { .. }
+                | Command::Delay { .. }
+                | Command::AdjustableFade { .. }
+                | Command::CrossfadeClips
+                | Command::ClipFix { .. }
+                | Command::Vocoder { .. }
         )
     }
 
@@ -190,6 +204,19 @@ impl AudacityApp {
             Command::Tremolo { .. } => "Tremolo",
             Command::NoiseGate { .. } => "Noise Gate",
             Command::NotchFilter { .. } => "Notch Filter",
+            Command::ClickRemoval { .. } => "Click Removal",
+            Command::GraphicEq { .. } => "Graphic EQ",
+            Command::FilterCurveEq { .. } => "Filter Curve EQ",
+            Command::NoiseReduction { .. } => "Noise Reduction",
+            Command::Paulstretch { .. } => "Paulstretch",
+            Command::ChangePitch { .. } => "Change Pitch",
+            Command::ChangeTempo { .. } => "Change Tempo",
+            Command::AutoDuck { .. } => "Auto Duck",
+            Command::Delay { .. } => "Delay",
+            Command::AdjustableFade { .. } => "Adjustable Fade",
+            Command::CrossfadeClips => "Crossfade Clips",
+            Command::ClipFix { .. } => "Clip Fix",
+            Command::Vocoder { .. } => "Vocoder",
             _ => "Last Effect",
         }
     }
@@ -1077,11 +1104,45 @@ impl AudacityApp {
                     };
                     ui.close_menu();
                 }
+                if ui.button("DTMF Tones...").clicked() {
+                    self.active_dialog = ActiveDialog::GenerateDtmf {
+                        sequence: "555-0199".into(),
+                        duration: 2.0,
+                        duty_cycle: 0.55,
+                        amplitude: 0.6,
+                    };
+                    ui.close_menu();
+                }
                 if ui.button("Noise...").clicked() {
                     self.active_dialog = ActiveDialog::GenerateNoise {
                         kind: NoiseKind::Pink,
                         amplitude: 0.35,
                         duration: 2.0,
+                    };
+                    ui.close_menu();
+                }
+                if ui.button("Pluck...").clicked() {
+                    self.active_dialog = ActiveDialog::GeneratePluck {
+                        midi_pitch: 60,
+                        gradual_fade: false,
+                        duration: 1.0,
+                    };
+                    ui.close_menu();
+                }
+                if ui.button("Rhythm Track...").clicked() {
+                    self.active_dialog = ActiveDialog::GenerateRhythmTrack {
+                        tempo_bpm: f64::from(self.tempo_bpm),
+                        beats_per_bar: usize::from(self.time_sig_num),
+                        num_bars: 4,
+                    };
+                    ui.close_menu();
+                }
+                if ui.button("Risset Drum...").clicked() {
+                    self.active_dialog = ActiveDialog::GenerateRissetDrum {
+                        freq_hz: 100.0,
+                        decay_sec: 1.0,
+                        noise_mix: 0.25,
+                        gain_db: -3.0,
                     };
                     ui.close_menu();
                 }
@@ -1095,15 +1156,6 @@ impl AudacityApp {
                         frequency: 440.0,
                         amplitude: 0.5,
                         duration: 2.0,
-                    };
-                    ui.close_menu();
-                }
-                if ui.button("DTMF Tones...").clicked() {
-                    self.active_dialog = ActiveDialog::GenerateDtmf {
-                        sequence: "555-0199".into(),
-                        duration: 2.0,
-                        duty_cycle: 0.55,
-                        amplitude: 0.6,
                     };
                     ui.close_menu();
                 }
@@ -1131,6 +1183,12 @@ impl AudacityApp {
                         self.active_dialog = ActiveDialog::Amplify { db: 3.0 };
                         ui.close_menu();
                     }
+                    if ui.button("Auto Duck...").clicked() {
+                        self.active_dialog = ActiveDialog::AutoDuck {
+                            params: AutoDuckParams::default(),
+                        };
+                        ui.close_menu();
+                    }
                     if ui.button("Compressor...").clicked() {
                         self.active_dialog = ActiveDialog::Compressor {
                             params: CompressorParams::default(),
@@ -1155,6 +1213,18 @@ impl AudacityApp {
                 });
 
                 ui.menu_button("Fading", |ui| {
+                    if ui.button("Adjustable Fade...").clicked() {
+                        self.active_dialog = ActiveDialog::AdjustableFade {
+                            start_gain: 1.0,
+                            end_gain: 0.0,
+                            mid_fade_adjust: 0.0,
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Crossfade Clips").clicked() {
+                        self.dispatch(Command::CrossfadeClips);
+                        ui.close_menu();
+                    }
                     if ui.button("Fade In").clicked() {
                         self.dispatch(Command::FadeIn);
                         ui.close_menu();
@@ -1170,8 +1240,18 @@ impl AudacityApp {
                 });
 
                 ui.menu_button("Pitch and Tempo", |ui| {
+                    if ui.button("Change Pitch...").clicked() {
+                        self.active_dialog = ActiveDialog::ChangePitch { semitones: 0.0 };
+                        ui.close_menu();
+                    }
                     if ui.button("Change Speed and Pitch...").clicked() {
                         self.active_dialog = ActiveDialog::ChangeSpeed { percent: 0.0 };
+                        ui.close_menu();
+                    }
+                    if ui.button("Change Tempo...").clicked() {
+                        self.active_dialog = ActiveDialog::ChangeTempo {
+                            percent_change: 0.0,
+                        };
                         ui.close_menu();
                     }
                 });
@@ -1180,6 +1260,24 @@ impl AudacityApp {
                     if ui.button("Bass and Treble...").clicked() {
                         self.active_dialog = ActiveDialog::BassAndTreble {
                             params: BassTrebleParams::default(),
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Filter Curve EQ...").clicked() {
+                        self.active_dialog = ActiveDialog::FilterCurveEq {
+                            points: vec![
+                                (20.0, 0.0),
+                                (100.0, 0.0),
+                                (1000.0, 0.0),
+                                (5000.0, 0.0),
+                                (20000.0, 0.0),
+                            ],
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Graphic EQ...").clicked() {
+                        self.active_dialog = ActiveDialog::GraphicEq {
+                            band_gains_db: [0.0; 31],
                         };
                         ui.close_menu();
                     }
@@ -1209,6 +1307,20 @@ impl AudacityApp {
                 });
 
                 ui.menu_button("Noise Removal and Repair", |ui| {
+                    if ui.button("Click Removal...").clicked() {
+                        self.active_dialog = ActiveDialog::ClickRemoval {
+                            threshold: 200,
+                            max_click_width: 20,
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Clip Fix...").clicked() {
+                        self.active_dialog = ActiveDialog::ClipFix {
+                            threshold_pct: 95.0,
+                            reduce_amp_db: -9.0,
+                        };
+                        ui.close_menu();
+                    }
                     if ui.button("Noise Gate...").clicked() {
                         self.active_dialog = ActiveDialog::NoiseGate {
                             threshold_db: -40.0,
@@ -1219,6 +1331,13 @@ impl AudacityApp {
                         };
                         ui.close_menu();
                     }
+                    if ui.button("Noise Reduction...").clicked() {
+                        self.active_dialog = ActiveDialog::NoiseReduction {
+                            params: NoiseReductionParams::default(),
+                            has_profile: self.session.noise_profile.is_some(),
+                        };
+                        ui.close_menu();
+                    }
                     if ui.button("Repair").clicked() {
                         self.dispatch(Command::Repair);
                         ui.close_menu();
@@ -1226,6 +1345,12 @@ impl AudacityApp {
                 });
 
                 ui.menu_button("Delay and Reverb", |ui| {
+                    if ui.button("Delay...").clicked() {
+                        self.active_dialog = ActiveDialog::Delay {
+                            params: DelayParams::default(),
+                        };
+                        ui.close_menu();
+                    }
                     if ui.button("Echo...").clicked() {
                         self.active_dialog = ActiveDialog::Echo {
                             delay_sec: 0.15,
@@ -1262,6 +1387,10 @@ impl AudacityApp {
                         };
                         ui.close_menu();
                     }
+                    if ui.button("Vocoder...").clicked() {
+                        self.active_dialog = ActiveDialog::Vocoder { num_bands: 40 };
+                        ui.close_menu();
+                    }
                     if ui.button("Wahwah...").clicked() {
                         self.active_dialog = ActiveDialog::Wahwah {
                             params: WahwahParams::default(),
@@ -1273,6 +1402,13 @@ impl AudacityApp {
                 ui.menu_button("Special", |ui| {
                     if ui.button("Invert").clicked() {
                         self.dispatch(Command::Invert);
+                        ui.close_menu();
+                    }
+                    if ui.button("Paulstretch...").clicked() {
+                        self.active_dialog = ActiveDialog::Paulstretch {
+                            stretch_factor: 10.0,
+                            time_resolution_sec: 0.25,
+                        };
                         ui.close_menu();
                     }
                     if ui.button("Repeat...").clicked() {
@@ -1295,6 +1431,12 @@ impl AudacityApp {
             });
 
             ui.menu_button("Analyze", |ui| {
+                if ui.button("Beat Finder...").clicked() {
+                    self.active_dialog = ActiveDialog::BeatFinder {
+                        threshold_pct: 65.0,
+                    };
+                    ui.close_menu();
+                }
                 if ui.button("Contrast...").clicked() {
                     let samples = self.selected_mono_samples();
                     let rms_db = measure_contrast_rms_db(&samples);
@@ -1302,6 +1444,28 @@ impl AudacityApp {
                     self.active_dialog = ActiveDialog::ContrastResult {
                         rms_db,
                         duration_sec,
+                    };
+                    ui.close_menu();
+                }
+                if ui.button("Find Clipping...").clicked() {
+                    self.dispatch(Command::FindClipping {
+                        start_threshold: 3,
+                        stop_threshold: 3,
+                    });
+                    ui.close_menu();
+                }
+                if ui.button("Label Sounds...").clicked() {
+                    self.active_dialog = ActiveDialog::LabelSounds {
+                        threshold_db: -30.0,
+                        min_silence_sec: 0.5,
+                        min_sound_sec: 0.2,
+                    };
+                    ui.close_menu();
+                }
+                if ui.button("Measure RMS").clicked() {
+                    let samples = self.selected_mono_samples();
+                    self.active_dialog = ActiveDialog::MeasureRmsResult {
+                        rms_db: analyze_measure_rms(&samples),
                     };
                     ui.close_menu();
                 }
@@ -1315,19 +1479,19 @@ impl AudacityApp {
                     };
                     ui.close_menu();
                 }
-                if ui.button("Find Clipping...").clicked() {
-                    self.dispatch(Command::FindClipping {
-                        start_threshold: 3,
-                        stop_threshold: 3,
-                    });
-                    ui.close_menu();
-                }
             });
 
             ui.menu_button("Tools", |ui| {
                 if ui.button("Macro Manager...").clicked() {
                     self.active_dialog = ActiveDialog::MacroRunner {
                         script: "NewStereoTrack: Name=\"Demo\"\nTone: Frequency=440 Amplitude=0.5 Waveform=\"Sine\" Duration=1.5\nSelectTime: Start=0.0 End=0.25\nFadeIn:\nSelectTime: Start=1.25 End=1.5\nFadeOut:\nSelectAll:".into(),
+                    };
+                    ui.close_menu();
+                }
+                if ui.button("Regular Interval Labels...").clicked() {
+                    self.active_dialog = ActiveDialog::RegularIntervalLabels {
+                        interval_sec: 1.0,
+                        prefix: "Label ".into(),
                     };
                     ui.close_menu();
                 }

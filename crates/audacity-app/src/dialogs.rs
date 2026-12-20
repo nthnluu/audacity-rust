@@ -2,8 +2,9 @@
 
 use audacity_commands::Command;
 use audacity_effects::{
-    BassTrebleParams, CompressorParams, DistortionParams, DistortionType, NoiseKind, PhaserParams,
-    ReverbParams, WahwahParams, Waveform,
+    AutoDuckParams, BassTrebleParams, CompressorParams, DelayParams, DelayType, DistortionParams,
+    DistortionType, NoiseKind, NoiseReductionParams, PhaserParams, ReverbParams, WahwahParams,
+    Waveform, GRAPHIC_EQ_BANDS_HZ,
 };
 use audacity_fft::{compute_spectrum, WindowFunc};
 use eframe::egui::{self, Color32, Pos2, Sense, Stroke, Vec2};
@@ -124,6 +125,79 @@ pub enum ActiveDialog {
     },
     MacroRunner {
         script: String,
+    },
+    ClickRemoval {
+        threshold: i32,
+        max_click_width: i32,
+    },
+    GraphicEq {
+        band_gains_db: [f64; 31],
+    },
+    FilterCurveEq {
+        points: Vec<(f64, f64)>,
+    },
+    NoiseReduction {
+        params: NoiseReductionParams,
+        has_profile: bool,
+    },
+    Paulstretch {
+        stretch_factor: f64,
+        time_resolution_sec: f64,
+    },
+    ChangePitch {
+        semitones: f64,
+    },
+    ChangeTempo {
+        percent_change: f64,
+    },
+    AutoDuck {
+        params: AutoDuckParams,
+    },
+    Delay {
+        params: DelayParams,
+    },
+    AdjustableFade {
+        start_gain: f64,
+        end_gain: f64,
+        mid_fade_adjust: f64,
+    },
+    ClipFix {
+        threshold_pct: f64,
+        reduce_amp_db: f64,
+    },
+    Vocoder {
+        num_bands: usize,
+    },
+    GeneratePluck {
+        midi_pitch: i32,
+        gradual_fade: bool,
+        duration: f64,
+    },
+    GenerateRhythmTrack {
+        tempo_bpm: f64,
+        beats_per_bar: usize,
+        num_bars: usize,
+    },
+    GenerateRissetDrum {
+        freq_hz: f64,
+        decay_sec: f64,
+        noise_mix: f64,
+        gain_db: f64,
+    },
+    BeatFinder {
+        threshold_pct: f64,
+    },
+    LabelSounds {
+        threshold_db: f64,
+        min_silence_sec: f64,
+        min_sound_sec: f64,
+    },
+    RegularIntervalLabels {
+        interval_sec: f64,
+        prefix: String,
+    },
+    MeasureRmsResult {
+        rms_db: f64,
     },
 }
 
@@ -1113,6 +1187,772 @@ pub fn show_active_dialog(
                             outcome = DialogOutcome::Close;
                         }
                     });
+                });
+        }
+        ActiveDialog::ClickRemoval {
+            threshold,
+            max_click_width,
+        } => {
+            egui::Window::new("Click Removal")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(threshold, 0..=900)
+                            .text("Threshold (lower is more sensitive)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(max_click_width, 0..=40)
+                            .text("Max Spike Width (higher is more sensitive)"),
+                    );
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Defaults").clicked() {
+                            *threshold = 200;
+                            *max_click_width = 20;
+                        }
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::ClickRemoval {
+                                threshold: *threshold,
+                                max_click_width: *max_click_width,
+                            });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::ClickRemoval {
+                                threshold: *threshold,
+                                max_click_width: *max_click_width,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::GraphicEq { band_gains_db } => {
+            egui::Window::new("Graphic EQ")
+                .collapsible(false)
+                .default_width(680.0)
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.menu_button("Presets & settings ▾", |ui| {
+                            if ui.button("Factory Defaults (Flat)").clicked() {
+                                band_gains_db.fill(0.0);
+                                ui.close_menu();
+                            }
+                            if ui.button("Bass Boost").clicked() {
+                                band_gains_db.fill(0.0);
+                                for g in band_gains_db.iter_mut().take(9) {
+                                    *g = 9.0;
+                                }
+                                ui.close_menu();
+                            }
+                            if ui.button("Treble Boost").clicked() {
+                                band_gains_db.fill(0.0);
+                                for g in band_gains_db.iter_mut().skip(22) {
+                                    *g = 9.0;
+                                }
+                                ui.close_menu();
+                            }
+                            if ui.button("Telephone").clicked() {
+                                for (i, &hz) in GRAPHIC_EQ_BANDS_HZ.iter().enumerate() {
+                                    band_gains_db[i] = if (300.0..=3400.0).contains(&hz) {
+                                        0.0
+                                    } else {
+                                        -20.0
+                                    };
+                                }
+                                ui.close_menu();
+                            }
+                        });
+                        if ui.button("Flatten").clicked() {
+                            band_gains_db.fill(0.0);
+                        }
+                    });
+                    ui.separator();
+                    egui::ScrollArea::horizontal().show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for (i, &hz) in GRAPHIC_EQ_BANDS_HZ.iter().enumerate() {
+                                ui.vertical(|ui| {
+                                    ui.add(
+                                        egui::Slider::new(&mut band_gains_db[i], -20.0..=20.0)
+                                            .vertical()
+                                            .show_value(false),
+                                    );
+                                    let lbl = if hz >= 1000.0 {
+                                        format!("{:.0}k", hz / 1000.0)
+                                    } else {
+                                        format!("{hz:.0}")
+                                    };
+                                    ui.label(egui::RichText::new(lbl).monospace().size(8.5));
+                                });
+                            }
+                        });
+                    });
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::GraphicEq {
+                                band_gains_db: *band_gains_db,
+                            });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::GraphicEq {
+                                band_gains_db: *band_gains_db,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::FilterCurveEq { points } => {
+            egui::Window::new("Filter Curve EQ")
+                .collapsible(false)
+                .default_width(520.0)
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.menu_button("Presets & settings ▾", |ui| {
+                            if ui.button("Factory Defaults (Flat)").clicked() {
+                                *points = vec![
+                                    (20.0, 0.0),
+                                    (100.0, 0.0),
+                                    (1000.0, 0.0),
+                                    (5000.0, 0.0),
+                                    (20000.0, 0.0),
+                                ];
+                                ui.close_menu();
+                            }
+                            if ui.button("100Hz Rumble").clicked() {
+                                *points = vec![
+                                    (20.0, -30.0),
+                                    (80.0, -18.0),
+                                    (120.0, 0.0),
+                                    (1000.0, 0.0),
+                                    (20000.0, 0.0),
+                                ];
+                                ui.close_menu();
+                            }
+                            if ui.button("AM Radio").clicked() {
+                                *points = vec![
+                                    (20.0, -30.0),
+                                    (300.0, 0.0),
+                                    (3000.0, 0.0),
+                                    (5000.0, -30.0),
+                                    (20000.0, -30.0),
+                                ];
+                                ui.close_menu();
+                            }
+                        });
+                        if ui.button("Flatten").clicked() {
+                            for p in points.iter_mut() {
+                                p.1 = 0.0;
+                            }
+                        }
+                    });
+                    // Visual log-frequency EQ curve plot
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(480.0, 120.0), Sense::hover());
+                    let p = ui.painter_at(rect);
+                    p.rect_filled(rect, 3.0, Color32::from_rgb(24, 28, 36));
+                    let mid_y = rect.center().y;
+                    p.line_segment(
+                        [
+                            Pos2::new(rect.left(), mid_y),
+                            Pos2::new(rect.right(), mid_y),
+                        ],
+                        Stroke::new(1.0_f32, Color32::from_rgb(75, 82, 98)),
+                    );
+                    let mut poly = Vec::new();
+                    let lmin = 20.0_f64.ln();
+                    let lmax = 20000.0_f64.ln();
+                    for &(hz, db) in points.iter() {
+                        let fx =
+                            ((hz.max(20.0).ln() - lmin) / (lmax - lmin)).clamp(0.0, 1.0) as f32;
+                        let fy = ((30.0 - db.clamp(-30.0, 30.0)) / 60.0) as f32;
+                        let pt = Pos2::new(
+                            rect.left() + fx * rect.width(),
+                            rect.top() + fy * rect.height(),
+                        );
+                        poly.push(pt);
+                        p.circle_filled(pt, 3.5, Color32::from_rgb(95, 195, 255));
+                    }
+                    if poly.len() >= 2 {
+                        p.add(egui::Shape::line(
+                            poly,
+                            Stroke::new(1.8_f32, Color32::from_rgb(80, 175, 250)),
+                        ));
+                    }
+                    ui.separator();
+                    for (i, (hz, db)) in points.iter_mut().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.label(format!("Point {}:", i + 1));
+                            ui.add(
+                                egui::DragValue::new(hz)
+                                    .range(20.0..=20000.0)
+                                    .speed(10.0)
+                                    .suffix(" Hz"),
+                            );
+                            ui.add(egui::Slider::new(db, -30.0..=30.0).suffix(" dB"));
+                        });
+                    }
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::FilterCurveEq {
+                                points: points.clone(),
+                            });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::FilterCurveEq {
+                                points: points.clone(),
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::NoiseReduction {
+            params,
+            has_profile,
+        } => {
+            egui::Window::new("Noise Reduction")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.strong("Step 1");
+                    ui.label("Select a few seconds of just noise so Audacity knows what to filter out, then click Get Noise Profile:");
+                    if ui.button("Get Noise Profile").clicked() {
+                        outcome = DialogOutcome::Execute(Command::GetNoiseProfile);
+                    }
+                    ui.separator();
+                    ui.strong("Step 2");
+                    ui.add(
+                        egui::Slider::new(&mut params.reduction_db, 0.0..=48.0)
+                            .text("Noise reduction (dB)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.sensitivity, 0.0..=24.0).text("Sensitivity"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.freq_smoothing_bands, 0..=12)
+                            .text("Frequency smoothing (bands)"),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.label("Noise:");
+                        ui.radio_value(&mut params.residue, false, "Reduce");
+                        ui.radio_value(&mut params.residue, true, "Residue");
+                    });
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Defaults").clicked() {
+                            *params = NoiseReductionParams::default();
+                        }
+                        if ui
+                            .add_enabled(*has_profile, egui::Button::new("Preview"))
+                            .clicked()
+                        {
+                            outcome = DialogOutcome::Preview(Command::NoiseReduction {
+                                params: *params,
+                            });
+                        }
+                        if ui
+                            .add_enabled(*has_profile, egui::Button::new("OK"))
+                            .clicked()
+                        {
+                            outcome = DialogOutcome::Execute(Command::NoiseReduction {
+                                params: *params,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::Paulstretch {
+            stretch_factor,
+            time_resolution_sec,
+        } => {
+            egui::Window::new("Paulstretch")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(stretch_factor, 1.0..=50.0)
+                            .logarithmic(true)
+                            .text("Stretch Factor"),
+                    );
+                    ui.add(
+                        egui::Slider::new(time_resolution_sec, 0.05..=2.0)
+                            .text("Time Resolution (seconds)"),
+                    );
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Defaults").clicked() {
+                            *stretch_factor = 10.0;
+                            *time_resolution_sec = 0.25;
+                        }
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::Paulstretch {
+                                stretch_factor: *stretch_factor,
+                                time_resolution_sec: *time_resolution_sec,
+                            });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::Paulstretch {
+                                stretch_factor: *stretch_factor,
+                                time_resolution_sec: *time_resolution_sec,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::ChangePitch { semitones } => {
+            egui::Window::new("Change Pitch")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(semitones, -24.0..=24.0).text("Semitones (half-steps)"),
+                    );
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Defaults").clicked() {
+                            *semitones = 0.0;
+                        }
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::ChangePitch {
+                                semitones: *semitones,
+                            });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::ChangePitch {
+                                semitones: *semitones,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::ChangeTempo { percent_change } => {
+            egui::Window::new("Change Tempo")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(percent_change, -80.0..=200.0).text("Percent Change (%)"),
+                    );
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Defaults").clicked() {
+                            *percent_change = 0.0;
+                        }
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::ChangeTempo {
+                                percent_change: *percent_change,
+                            });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::ChangeTempo {
+                                percent_change: *percent_change,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::AutoDuck { params } => {
+            egui::Window::new("Auto Duck")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(&mut params.duck_amount_db, -24.0..=0.0)
+                            .text("Duck amount (dB)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.threshold_db, -60.0..=0.0)
+                            .text("Threshold (dB)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.outer_fade_down_sec, 0.0..=3.0)
+                            .text("Outer fade down length (s)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.outer_fade_up_sec, 0.0..=3.0)
+                            .text("Outer fade up length (s)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.maximum_pause_sec, 0.0..=3.0)
+                            .text("Maximum pause (s)"),
+                    );
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Defaults").clicked() {
+                            *params = AutoDuckParams::default();
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::AutoDuck { params: *params });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::Delay { params } => {
+            egui::Window::new("Delay")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Delay type:");
+                        egui::ComboBox::from_id_salt("delay_type")
+                            .selected_text(format!("{:?}", params.delay_type))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut params.delay_type,
+                                    DelayType::Regular,
+                                    "Regular",
+                                );
+                                ui.selectable_value(
+                                    &mut params.delay_type,
+                                    DelayType::BouncingBall,
+                                    "Bouncing Ball",
+                                );
+                                ui.selectable_value(
+                                    &mut params.delay_type,
+                                    DelayType::ReverseBouncingBall,
+                                    "Reverse Bouncing Ball",
+                                );
+                            });
+                    });
+                    ui.add(
+                        egui::Slider::new(&mut params.gain_db, -30.0..=0.0)
+                            .text("Delay level per echo (dB)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.delay_sec, 0.01..=5.0)
+                            .text("Delay time (seconds)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.pitch_change_semitones, -12.0..=12.0)
+                            .text("Pitch change per echo (semitones)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.num_echoes, 1..=30).text("Number of echoes"),
+                    );
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Defaults").clicked() {
+                            *params = DelayParams::default();
+                        }
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::Delay { params: *params });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::Delay { params: *params });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::AdjustableFade {
+            start_gain,
+            end_gain,
+            mid_fade_adjust,
+        } => {
+            egui::Window::new("Adjustable Fade")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(egui::Slider::new(start_gain, 0.0..=2.0).text("Start Gain"));
+                    ui.add(egui::Slider::new(end_gain, 0.0..=2.0).text("End Gain"));
+                    ui.add(
+                        egui::Slider::new(mid_fade_adjust, -100.0..=100.0)
+                            .text("Mid-fade Adjust (%)"),
+                    );
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::AdjustableFade {
+                                start_gain: *start_gain,
+                                end_gain: *end_gain,
+                                mid_fade_adjust: *mid_fade_adjust,
+                            });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::AdjustableFade {
+                                start_gain: *start_gain,
+                                end_gain: *end_gain,
+                                mid_fade_adjust: *mid_fade_adjust,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::ClipFix {
+            threshold_pct,
+            reduce_amp_db,
+        } => {
+            egui::Window::new("Clip Fix")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(threshold_pct, 50.0..=100.0)
+                            .text("Threshold of clipping (%)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(reduce_amp_db, -30.0..=0.0)
+                            .text("Reduce amplitude to allow for restored peaks (dB)"),
+                    );
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::ClipFix {
+                                threshold_pct: *threshold_pct,
+                                reduce_amp_db: *reduce_amp_db,
+                            });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::ClipFix {
+                                threshold_pct: *threshold_pct,
+                                reduce_amp_db: *reduce_amp_db,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::Vocoder { num_bands } => {
+            egui::Window::new("Vocoder")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label("Requires a stereo track (Left = Modulator, Right = Carrier).");
+                    ui.add(egui::Slider::new(num_bands, 10..=120).text("Number of vocoder bands"));
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::Vocoder {
+                                num_bands: *num_bands,
+                            });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::Vocoder {
+                                num_bands: *num_bands,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::GeneratePluck {
+            midi_pitch,
+            gradual_fade,
+            duration,
+        } => {
+            egui::Window::new("Pluck")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(egui::Slider::new(midi_pitch, 1..=120).text("Pluck MIDI pitch"));
+                    ui.horizontal(|ui| {
+                        ui.label("Fade-out type:");
+                        ui.radio_value(gradual_fade, false, "Abrupt");
+                        ui.radio_value(gradual_fade, true, "Gradual");
+                    });
+                    ui.add(egui::Slider::new(duration, 0.1..=10.0).text("Duration (s)"));
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Generate").clicked() {
+                            outcome = DialogOutcome::Execute(Command::Pluck {
+                                midi_pitch: *midi_pitch,
+                                gradual_fade: *gradual_fade,
+                                duration: *duration,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::GenerateRhythmTrack {
+            tempo_bpm,
+            beats_per_bar,
+            num_bars,
+        } => {
+            egui::Window::new("Rhythm Track")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(egui::Slider::new(tempo_bpm, 30.0..=300.0).text("Tempo (bpm)"));
+                    ui.add(egui::Slider::new(beats_per_bar, 1..=20).text("Beats per bar"));
+                    ui.add(egui::Slider::new(num_bars, 1..=64).text("Number of bars"));
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Generate").clicked() {
+                            outcome = DialogOutcome::Execute(Command::RhythmTrack {
+                                tempo_bpm: *tempo_bpm,
+                                beats_per_bar: *beats_per_bar,
+                                num_bars: *num_bars,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::GenerateRissetDrum {
+            freq_hz,
+            decay_sec,
+            noise_mix,
+            gain_db,
+        } => {
+            egui::Window::new("Risset Drum")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(freq_hz, 50.0..=2000.0)
+                            .logarithmic(true)
+                            .text("Frequency (Hz)"),
+                    );
+                    ui.add(egui::Slider::new(decay_sec, 0.1..=5.0).text("Decay (seconds)"));
+                    ui.add(egui::Slider::new(noise_mix, 0.0..=1.0).text("Noise Mix"));
+                    ui.add(egui::Slider::new(gain_db, -24.0..=0.0).text("Gain (dB)"));
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Generate").clicked() {
+                            outcome = DialogOutcome::Execute(Command::RissetDrum {
+                                freq_hz: *freq_hz,
+                                decay_sec: *decay_sec,
+                                noise_mix: *noise_mix,
+                                gain_db: *gain_db,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::BeatFinder { threshold_pct } => {
+            egui::Window::new("Beat Finder")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(threshold_pct, 5.0..=100.0)
+                            .text("Threshold Percentage (%)"),
+                    );
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("OK").clicked() {
+                            outcome = DialogOutcome::Execute(Command::BeatFinder {
+                                threshold_pct: *threshold_pct,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::LabelSounds {
+            threshold_db,
+            min_silence_sec,
+            min_sound_sec,
+        } => {
+            egui::Window::new("Label Sounds")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(threshold_db, -60.0..=0.0).text("Threshold level (dB)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(min_silence_sec, 0.05..=5.0)
+                            .text("Minimum silence duration (s)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(min_sound_sec, 0.05..=5.0)
+                            .text("Minimum label interval (s)"),
+                    );
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("OK").clicked() {
+                            outcome = DialogOutcome::Execute(Command::LabelSounds {
+                                threshold_db: *threshold_db,
+                                min_silence_sec: *min_silence_sec,
+                                min_sound_sec: *min_sound_sec,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::RegularIntervalLabels {
+            interval_sec,
+            prefix,
+        } => {
+            egui::Window::new("Regular Interval Labels")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(egui::Slider::new(interval_sec, 0.1..=60.0).text("Label interval (s)"));
+                    ui.horizontal(|ui| {
+                        ui.label("Label text:");
+                        ui.text_edit_singleline(prefix);
+                    });
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("OK").clicked() {
+                            outcome = DialogOutcome::Execute(Command::RegularIntervalLabels {
+                                interval_sec: *interval_sec,
+                                prefix: prefix.clone(),
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::MeasureRmsResult { rms_db } => {
+            egui::Window::new("Measure RMS")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label(format!("RMS level: {rms_db:.2} dB"));
+                    ui.separator();
+                    if ui.button("OK").clicked() {
+                        outcome = DialogOutcome::Close;
+                    }
                 });
         }
     }

@@ -3,12 +3,16 @@
 use std::path::PathBuf;
 
 use audacity_effects::{
-    amplify, apply_reverb_mono, bass_and_treble, butterworth_filter, change_speed, compressor,
-    distortion, echo, fade_in, fade_out, find_clipping, generate_chirp, generate_dtmf,
-    generate_noise, generate_silence, generate_tone, invert, limiter, loudness_normalize,
-    noise_gate, normalize, notch_filter, phaser, repair_selection, repeat, reverse,
-    studio_fade_out, tremolo, truncate_silence, wahwah, BassTrebleParams, CompressorParams,
-    DistortionParams, NoiseKind, PhaserParams, ReverbParams, WahwahParams, Waveform,
+    adjustable_fade, amplify, analyze_beat_finder, analyze_label_sounds, apply_reverb_mono,
+    auto_duck, bass_and_treble, butterworth_filter, capture_noise_profile, change_pitch,
+    change_speed, change_tempo, click_removal, clip_fix, compressor, crossfade_clips, delay,
+    distortion, echo, fade_in, fade_out, filter_curve_eq, find_clipping, generate_chirp,
+    generate_dtmf, generate_noise, generate_pluck, generate_rhythm_track, generate_risset_drum,
+    generate_silence, generate_tone, graphic_eq, invert, limiter, loudness_normalize, noise_gate,
+    noise_reduction, normalize, notch_filter, paulstretch, phaser, repair_selection, repeat,
+    reverse, studio_fade_out, tremolo, truncate_silence, vocoder, wahwah, AutoDuckParams,
+    BassTrebleParams, CompressorParams, DelayParams, DistortionParams, NoiseKind, NoiseProfile,
+    NoiseReductionParams, PhaserParams, ReverbParams, WahwahParams, Waveform,
 };
 use audacity_formats::Tags;
 use audacity_geometry::SelectedRegion;
@@ -169,6 +173,77 @@ pub enum Command {
         start_threshold: usize,
         stop_threshold: usize,
     },
+    ClickRemoval {
+        threshold: i32,
+        max_click_width: i32,
+    },
+    GraphicEq {
+        band_gains_db: [f64; 31],
+    },
+    FilterCurveEq {
+        points: Vec<(f64, f64)>,
+    },
+    GetNoiseProfile,
+    NoiseReduction {
+        params: NoiseReductionParams,
+    },
+    Paulstretch {
+        stretch_factor: f64,
+        time_resolution_sec: f64,
+    },
+    ChangePitch {
+        semitones: f64,
+    },
+    ChangeTempo {
+        percent_change: f64,
+    },
+    AutoDuck {
+        params: AutoDuckParams,
+    },
+    Delay {
+        params: DelayParams,
+    },
+    AdjustableFade {
+        start_gain: f64,
+        end_gain: f64,
+        mid_fade_adjust: f64,
+    },
+    CrossfadeClips,
+    ClipFix {
+        threshold_pct: f64,
+        reduce_amp_db: f64,
+    },
+    Vocoder {
+        num_bands: usize,
+    },
+    Pluck {
+        midi_pitch: i32,
+        gradual_fade: bool,
+        duration: f64,
+    },
+    RhythmTrack {
+        tempo_bpm: f64,
+        beats_per_bar: usize,
+        num_bars: usize,
+    },
+    RissetDrum {
+        freq_hz: f64,
+        decay_sec: f64,
+        noise_mix: f64,
+        gain_db: f64,
+    },
+    BeatFinder {
+        threshold_pct: f64,
+    },
+    LabelSounds {
+        threshold_db: f64,
+        min_silence_sec: f64,
+        min_sound_sec: f64,
+    },
+    RegularIntervalLabels {
+        interval_sec: f64,
+        prefix: String,
+    },
     Split,
     SplitNew,
     SplitCut,
@@ -256,6 +331,7 @@ pub struct ProjectSession {
     pub selection: SelectedRegion,
     pub tags: Tags,
     pub clipboard: Vec<Vec<f32>>,
+    pub noise_profile: Option<NoiseProfile>,
     pub undo: UndoManager<ProjectSnapshot>,
 }
 
@@ -274,6 +350,7 @@ impl ProjectSession {
             selection: SelectedRegion::default(),
             tags: Tags::new(),
             clipboard: Vec::new(),
+            noise_profile: None,
             undo: UndoManager::new(),
         };
         let init = session.snapshot();
@@ -813,6 +890,349 @@ impl ProjectSession {
                     self.push_undo("Find Clipping");
                 }
                 Ok(format!("Found {count} clipped region(s)"))
+            }
+            Command::ClickRemoval {
+                threshold,
+                max_click_width,
+            } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    click_removal(&mut ch[s0..s1], threshold, max_click_width);
+                });
+                self.push_undo("Click Removal");
+                Ok("Applied Click Removal".into())
+            }
+            Command::GraphicEq { band_gains_db } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    graphic_eq(&mut ch[s0..s1], sr, &band_gains_db);
+                });
+                self.push_undo("Graphic EQ");
+                Ok("Applied Graphic EQ".into())
+            }
+            Command::FilterCurveEq { points } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    filter_curve_eq(&mut ch[s0..s1], sr, &points);
+                });
+                self.push_undo("Filter Curve EQ");
+                Ok("Applied Filter Curve EQ".into())
+            }
+            Command::GetNoiseProfile => {
+                let (l, r) = self.mix_stereo();
+                let mono: Vec<f32> = l
+                    .iter()
+                    .zip(r.iter())
+                    .map(|(&a, &b)| 0.5 * (a + b))
+                    .collect();
+                let (s0, s1) = self.selection_sample_range(mono.len(), self.sample_rate);
+                if s1 > s0 {
+                    self.noise_profile =
+                        Some(capture_noise_profile(&mono[s0..s1], self.sample_rate));
+                    Ok("Captured Noise Profile".into())
+                } else {
+                    Err("Select noise audio first".into())
+                }
+            }
+            Command::NoiseReduction { params } => {
+                let Some(profile) = self.noise_profile.clone() else {
+                    return Err("Capture Noise Profile first (Step 1)".into());
+                };
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    noise_reduction(&mut ch[s0..s1], &profile, &params);
+                });
+                self.push_undo("Noise Reduction");
+                Ok("Applied Noise Reduction".into())
+            }
+            Command::Paulstretch {
+                stretch_factor,
+                time_resolution_sec,
+            } => {
+                let sel = self.selection;
+                for track in &mut self.tracks {
+                    let sr = track.sample_rate;
+                    let flat = track.render_flat();
+                    let mut out_chs = Vec::with_capacity(flat.len());
+                    for ch in flat {
+                        let (s0, s1) = if sel.is_point() {
+                            (0, ch.len())
+                        } else {
+                            let a = ((sel.t0() * sr).round().max(0.0) as usize).min(ch.len());
+                            let b = ((sel.t1() * sr).round().max(0.0) as usize)
+                                .min(ch.len())
+                                .max(a);
+                            (a, b)
+                        };
+                        let stretched =
+                            paulstretch(&ch[s0..s1], sr, stretch_factor, time_resolution_sec);
+                        let mut merged =
+                            Vec::with_capacity(s0 + stretched.len() + ch.len().saturating_sub(s1));
+                        merged.extend_from_slice(&ch[..s0]);
+                        merged.extend_from_slice(&stretched);
+                        merged.extend_from_slice(&ch[s1..]);
+                        out_chs.push(merged);
+                    }
+                    let name = track.name.clone();
+                    track.clips.clear();
+                    track.clips.push(WaveClip::new(name, sr, out_chs));
+                }
+                self.push_undo("Paulstretch");
+                Ok("Applied Paulstretch".into())
+            }
+            Command::ChangePitch { semitones } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let out = change_pitch(&ch[s0..s1], sr, semitones);
+                    let len = out.len().min(s1 - s0);
+                    ch[s0..s0 + len].copy_from_slice(&out[..len]);
+                });
+                self.push_undo("Change Pitch");
+                Ok(format!("Applied Change Pitch ({semitones:+.2} st)"))
+            }
+            Command::ChangeTempo { percent_change } => {
+                let sel = self.selection;
+                for track in &mut self.tracks {
+                    let sr = track.sample_rate;
+                    let flat = track.render_flat();
+                    let mut out_chs = Vec::with_capacity(flat.len());
+                    for ch in flat {
+                        let (s0, s1) = if sel.is_point() {
+                            (0, ch.len())
+                        } else {
+                            let a = ((sel.t0() * sr).round().max(0.0) as usize).min(ch.len());
+                            let b = ((sel.t1() * sr).round().max(0.0) as usize)
+                                .min(ch.len())
+                                .max(a);
+                            (a, b)
+                        };
+                        let stretched = change_tempo(&ch[s0..s1], sr, percent_change);
+                        let mut merged =
+                            Vec::with_capacity(s0 + stretched.len() + ch.len().saturating_sub(s1));
+                        merged.extend_from_slice(&ch[..s0]);
+                        merged.extend_from_slice(&stretched);
+                        merged.extend_from_slice(&ch[s1..]);
+                        out_chs.push(merged);
+                    }
+                    let name = track.name.clone();
+                    track.clips.clear();
+                    track.clips.push(WaveClip::new(name, sr, out_chs));
+                }
+                self.push_undo("Change Tempo");
+                Ok(format!("Applied Change Tempo ({percent_change:+.1}%)"))
+            }
+            Command::AutoDuck { params } => {
+                if self.tracks.len() < 2 {
+                    return Err(
+                        "Auto Duck needs a control track placed below the target track.".into(),
+                    );
+                }
+                let ctrl_flat = self.tracks[self.tracks.len() - 1].render_flat();
+                let ctrl = ctrl_flat.first().cloned().unwrap_or_default();
+                let last_idx = self.tracks.len() - 1;
+                for track in &mut self.tracks[..last_idx] {
+                    let sr = track.sample_rate;
+                    let mut flat = track.render_flat();
+                    for ch in &mut flat {
+                        auto_duck(ch, &ctrl, sr, &params);
+                    }
+                    let name = track.name.clone();
+                    track.clips.clear();
+                    track.clips.push(WaveClip::new(name, sr, flat));
+                }
+                self.push_undo("Auto Duck");
+                Ok("Applied Auto Duck".into())
+            }
+            Command::Delay { params } => {
+                let sel = self.selection;
+                for track in &mut self.tracks {
+                    let sr = track.sample_rate;
+                    let flat = track.render_flat();
+                    let mut out_chs = Vec::with_capacity(flat.len());
+                    for ch in flat {
+                        let (s0, s1) = if sel.is_point() {
+                            (0, ch.len())
+                        } else {
+                            let a = ((sel.t0() * sr).round().max(0.0) as usize).min(ch.len());
+                            let b = ((sel.t1() * sr).round().max(0.0) as usize)
+                                .min(ch.len())
+                                .max(a);
+                            (a, b)
+                        };
+                        let delayed = delay(&ch[s0..s1], sr, &params);
+                        let mut merged = ch.clone();
+                        if s0 + delayed.len() > merged.len() {
+                            merged.resize(s0 + delayed.len(), 0.0);
+                        }
+                        merged[s0..s0 + delayed.len()].copy_from_slice(&delayed);
+                        out_chs.push(merged);
+                    }
+                    let name = track.name.clone();
+                    track.clips.clear();
+                    track.clips.push(WaveClip::new(name, sr, out_chs));
+                }
+                self.push_undo("Delay");
+                Ok("Applied Delay".into())
+            }
+            Command::AdjustableFade {
+                start_gain,
+                end_gain,
+                mid_fade_adjust,
+            } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    adjustable_fade(&mut ch[s0..s1], start_gain, end_gain, mid_fade_adjust);
+                });
+                self.push_undo("Adjustable Fade");
+                Ok("Applied Adjustable Fade".into())
+            }
+            Command::CrossfadeClips => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    crossfade_clips(&mut ch[s0..s1]);
+                });
+                self.push_undo("Crossfade Clips");
+                Ok("Applied Crossfade Clips".into())
+            }
+            Command::ClipFix {
+                threshold_pct,
+                reduce_amp_db,
+            } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    clip_fix(&mut ch[s0..s1], threshold_pct, reduce_amp_db);
+                });
+                self.push_undo("Clip Fix");
+                Ok("Applied Clip Fix".into())
+            }
+            Command::Vocoder { num_bands } => {
+                for track in &mut self.tracks {
+                    let sr = track.sample_rate;
+                    let flat = track.render_flat();
+                    if flat.len() >= 2 {
+                        let out = vocoder(&flat[0], &flat[1], sr, num_bands);
+                        let name = track.name.clone();
+                        track.clips.clear();
+                        track
+                            .clips
+                            .push(WaveClip::new(name, sr, vec![out.clone(), out]));
+                    }
+                }
+                self.push_undo("Vocoder");
+                Ok("Applied Vocoder".into())
+            }
+            Command::Pluck {
+                midi_pitch,
+                gradual_fade,
+                duration,
+            } => {
+                self.ensure_track();
+                let samples = generate_pluck(midi_pitch, gradual_fade, duration, self.sample_rate);
+                let track = self.tracks.last_mut().expect("ensured track");
+                let channels = vec![samples; track.num_channels.max(1)];
+                track.clips.clear();
+                track.clips.push(WaveClip::new(
+                    track.name.clone(),
+                    self.sample_rate,
+                    channels,
+                ));
+                self.push_undo("Generate Pluck");
+                Ok("Generated Pluck".into())
+            }
+            Command::RhythmTrack {
+                tempo_bpm,
+                beats_per_bar,
+                num_bars,
+            } => {
+                self.ensure_track();
+                let samples =
+                    generate_rhythm_track(tempo_bpm, beats_per_bar, num_bars, self.sample_rate);
+                let track = self.tracks.last_mut().expect("ensured track");
+                let channels = vec![samples; track.num_channels.max(1)];
+                track.clips.clear();
+                track.clips.push(WaveClip::new(
+                    track.name.clone(),
+                    self.sample_rate,
+                    channels,
+                ));
+                self.push_undo("Generate Rhythm Track");
+                Ok("Generated Rhythm Track".into())
+            }
+            Command::RissetDrum {
+                freq_hz,
+                decay_sec,
+                noise_mix,
+                gain_db,
+            } => {
+                self.ensure_track();
+                let samples =
+                    generate_risset_drum(freq_hz, decay_sec, noise_mix, gain_db, self.sample_rate);
+                let track = self.tracks.last_mut().expect("ensured track");
+                let channels = vec![samples; track.num_channels.max(1)];
+                track.clips.clear();
+                track.clips.push(WaveClip::new(
+                    track.name.clone(),
+                    self.sample_rate,
+                    channels,
+                ));
+                self.push_undo("Generate Risset Drum");
+                Ok("Generated Risset Drum".into())
+            }
+            Command::BeatFinder { threshold_pct } => {
+                let (l, r) = self.mix_stereo();
+                let mono: Vec<f32> = l
+                    .iter()
+                    .zip(r.iter())
+                    .map(|(&a, &b)| 0.5 * (a + b))
+                    .collect();
+                let beats = analyze_beat_finder(&mono, self.sample_rate, threshold_pct);
+                let count = beats.len();
+                for t in beats {
+                    self.labels.labels.push(Label::new(t, t, "B"));
+                }
+                if count > 0 {
+                    self.push_undo("Beat Finder");
+                }
+                Ok(format!("Found {count} beats"))
+            }
+            Command::LabelSounds {
+                threshold_db,
+                min_silence_sec,
+                min_sound_sec,
+            } => {
+                let (l, r) = self.mix_stereo();
+                let mono: Vec<f32> = l
+                    .iter()
+                    .zip(r.iter())
+                    .map(|(&a, &b)| 0.5 * (a + b))
+                    .collect();
+                let regions = analyze_label_sounds(
+                    &mono,
+                    self.sample_rate,
+                    threshold_db,
+                    min_silence_sec,
+                    min_sound_sec,
+                );
+                let count = regions.len();
+                for (i, (a, b)) in regions.into_iter().enumerate() {
+                    self.labels
+                        .labels
+                        .push(Label::new(a, b, format!("Sound {}", i + 1)));
+                }
+                if count > 0 {
+                    self.push_undo("Label Sounds");
+                }
+                Ok(format!("Labeled {count} sounds"))
+            }
+            Command::RegularIntervalLabels {
+                interval_sec,
+                prefix,
+            } => {
+                let dur = self.duration_sec().max(self.selection.t1());
+                let step = interval_sec.max(0.05);
+                let mut t = 0.0;
+                let mut idx = 1_usize;
+                while t <= dur && idx <= 500 {
+                    self.labels
+                        .labels
+                        .push(Label::new(t, t, format!("{prefix}{idx}")));
+                    t += step;
+                    idx += 1;
+                }
+                self.push_undo("Regular Interval Labels");
+                Ok(format!("Added {} labels", idx - 1))
             }
             Command::Split => {
                 let t0 = self.selection.t0();
