@@ -375,6 +375,30 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                         120.0,
                     ),
                     (
+                        "real_audacity_highpass_24db",
+                        "High-passFilter: FREQUENCY=500 ROLLOFF=dB24",
+                        "HighPassFilter: FREQUENCY=500 Order=4",
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_lowpass_24db",
+                        "Low-passFilter: FREQUENCY=1000 ROLLOFF=dB24",
+                        "LowPassFilter: FREQUENCY=1000 Order=4",
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_shelf_filter_low",
+                        "ShelfFilter: TYPE=Low HZ=500 GAIN=-6",
+                        "ShelfFilter: TYPE=Low HZ=500 GAIN=-6",
+                        120.0,
+                    ),
+                    (
+                        "real_audacity_shelf_filter_high",
+                        "ShelfFilter: TYPE=High HZ=2000 GAIN=6",
+                        "ShelfFilter: TYPE=High HZ=2000 GAIN=6",
+                        120.0,
+                    ),
+                    (
                         "real_audacity_tremolo",
                         "Tremolo: WAVE=Sine PHASE=0 WET=40 LFO=4",
                         "Tremolo: LFO=4 WET=40 PHASE=0",
@@ -544,18 +568,22 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                 cmp_r2u["passed"] = cmp_r2u["passed"] and cmp_r2u.get("max_abs_err", 1.0) == 0.0
                 results.append(cmp_r2u)
 
-                # 5b. Rust ExportWav (Float32 & PCM16) + ExportAiff -> Real Audacity Import2
+                # 5b. Rust ExportWav (Float32 & PCM16) + ExportAiff + ExportFlac (16/24-bit) -> Real Audacity Import2
                 rust_src_aup3 = tmp / "io_rust_src.aup3"
                 rust_wav_f32 = tmp / "io_rust_f32.wav"
                 rust_wav_i16 = tmp / "io_rust_i16.wav"
                 rust_aiff = tmp / "io_rust.aiff"
+                rust_flac24 = tmp / "io_rust_24.flac"
+                rust_flac16 = tmp / "io_rust_16.flac"
                 run_rust_macro(
                     rust_bin,
                     "NewMonoTrack:\n"
                     'Tone: Frequency=330 Amplitude=0.5 Waveform="Sine" Duration=0.15\n'
                     f'ExportWav: Filename="{rust_wav_f32}" Format="Float32"\n'
                     f'ExportWav: Filename="{rust_wav_i16}" Format="Pcm16"\n'
-                    f'ExportAiff: Filename="{rust_aiff}"\n',
+                    f'ExportAiff: Filename="{rust_aiff}"\n'
+                    f'ExportFlac: Filename="{rust_flac24}" Bits=24\n'
+                    f'ExportFlac: Filename="{rust_flac16}" Bits=16\n',
                     save_aup3=rust_src_aup3,
                 )
                 rust_ref = read_aup3_channels(rust_src_aup3)[0]
@@ -564,6 +592,8 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                     ("io_rust_export_wav_f32_to_real_import", rust_wav_f32, 180.0, True),
                     ("io_rust_export_wav_pcm16_to_real_import", rust_wav_i16, 88.0, False),
                     ("io_rust_export_aiff_to_real_import", rust_aiff, 88.0, False),
+                    ("io_rust_export_flac24_to_real_import", rust_flac24, 130.0, False),
+                    ("io_rust_export_flac16_to_real_import", rust_flac16, 88.0, False),
                 ]:
                     clear_project()
                     imp_aup3 = tmp / f"{case_name}.aup3"

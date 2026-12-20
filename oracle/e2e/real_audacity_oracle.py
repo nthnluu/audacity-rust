@@ -121,6 +121,10 @@ class RealAudacitySession:
         # so the oracle is 100% isolated from ~/Library/Application Support/audacity!
         if sys.platform == "darwin":
             self.portable_dir = audacity_bin.parent.parent / "Portable Settings"
+            # Clear stale autosave/SessionData from prior SIGTERM'd runs without deleting
+            # pluginregistry.cfg (so Audacity starts fast without rescanning plugins).
+            for sub in ("SessionData", "AutoSave"):
+                shutil.rmtree(self.portable_dir / sub, ignore_errors=True)
             write_isolated_config(self.portable_dir, audacity_bin)
             cmd = [str(audacity_bin)]
         else:
