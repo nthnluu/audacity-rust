@@ -1,0 +1,128 @@
+{
+  "benchmarks": [
+    {
+      "id": "cuj1_cold_launch_idle",
+      "name": "Cold GUI Launch & Idle Footprint",
+      "real_audacity_ms": 17063.1,
+      "rust_ms": 1682.9,
+      "speedup_x": 10.14,
+      "real_idle_rss_mb": 196.9,
+      "rust_idle_rss_mb": 109.8,
+      "rust_gui_peak_rss_mb": 156.8,
+      "memory_reduction_x": 1.79,
+      "real_bundle_mb": 97.3,
+      "rust_bundle_mb": 11.1,
+      "bundle_reduction_x": 8.8
+    },
+    {
+      "id": "cuj2_podcast_60s_mastering",
+      "name": "60s Stereo Podcast Mastering (HPF 24dB + LegacyCompressor + LoudnessNorm + Save)",
+      "real_audacity_ms": 1897.2,
+      "rust_ms": 649.1,
+      "speedup_x": 2.92,
+      "real_peak_rss_mb": 220.0,
+      "rust_peak_rss_mb": 130.2,
+      "memory_reduction_x": 1.69,
+      "real_runs_ms": [
+        1330.6,
+        1897.2,
+        3472.3
+      ],
+      "rust_runs_ms": [
+        584.6,
+        649.1,
+        1752.7
+      ],
+      "parity_snr_db": 85.79,
+      "parity_max_abs": 1.940131187438965e-05
+    },
+    {
+      "id": "cuj3_music_30s_reverb_mix_export",
+      "name": "30s 2-Track Music Mix + Bass/Treble + Reverb (libSoX) + WAV/FLAC Export",
+      "real_audacity_ms": 3137.9,
+      "rust_ms": 732.4,
+      "speedup_x": 4.28,
+      "real_peak_rss_mb": 217.9,
+      "rust_peak_rss_mb": 130.3,
+      "memory_reduction_x": 1.67,
+      "real_runs_ms": [
+        3137.9,
+        2782.7,
+        3909.0
+      ],
+      "rust_runs_ms": [
+        732.4,
+        617.3,
+        757.1
+      ],
+      "parity_snr_db": 136.89,
+      "parity_max_abs": 6.556510925292969e-07
+    },
+    {
+      "id": "cuj4_restoration_30s_autoduck_shelf",
+      "name": "30s Voice Ducking (AutoDuck) + Shelf EQ + Save .aup3",
+      "real_audacity_ms": 711.6,
+      "rust_ms": 206.8,
+      "speedup_x": 3.44,
+      "real_peak_rss_mb": 192.5,
+      "rust_peak_rss_mb": 57.2,
+      "memory_reduction_x": 3.37,
+      "real_runs_ms": [
+        855.8,
+        543.1,
+        711.6
+      ],
+      "rust_runs_ms": [
+        231.4,
+        182.3,
+        206.8
+      ],
+      "parity_snr_db": 200.0,
+      "parity_max_abs": 0.0
+    },
+    {
+      "id": "cuj5_large_120s_aup3_edit_resave",
+      "name": "2-Minute Stereo .aup3 (~42 MB) Open -> Fade In/Out + Normalize -> Re-Save",
+      "real_audacity_ms": 2124.3,
+      "rust_ms": 729.7,
+      "speedup_x": 2.91,
+      "real_peak_rss_mb": 186.0,
+      "rust_peak_rss_mb": 259.2,
+      "memory_reduction_x": 0.72,
+      "real_runs_ms": [
+        2216.6,
+        1138.8,
+        2124.3
+      ],
+      "rust_runs_ms": [
+        938.5,
+        441.5,
+        729.7
+      ],
+      "parity_snr_db": 402.85,
+      "parity_max_abs": 1.734723475976807e-18
+    },
+    {
+      "id": "cuj6_spectral_and_speed_30s",
+      "name": "30s Spectral Parametric EQ + Change Speed (+25%) + Save .aup3",
+      "real_audacity_ms": 1084.2,
+      "rust_ms": 849.6,
+      "speedup_x": 1.28,
+      "real_peak_rss_mb": 185.9,
+      "rust_peak_rss_mb": 39.2,
+      "memory_reduction_x": 4.74,
+      "real_runs_ms": [
+        627.4,
+        1145.2,
+        1084.2
+      ],
+      "rust_runs_ms": [
+        728.5,
+        852.2,
+        849.6
+      ],
+      "parity_snr_db": 30.36,
+      "parity_max_abs": 0.01641938090324402
+    }
+  ]
+}
