@@ -25,6 +25,7 @@ use audacity_tracks::{Label, LabelTrack, WaveClip, WaveTrack};
 
 use crate::aup3_io::{load_session_aup3, save_session_aup3};
 use crate::parser::{parse_macro_line, parse_macro_script, ParsedMacroLine};
+use crate::realtime::{apply_realtime_chain, RealtimeEffectSlot};
 
 /// Serializable undo snapshot of an open audio project.
 #[derive(Debug, Clone)]
@@ -336,6 +337,10 @@ pub enum Command {
 pub struct ProjectSession {
     pub sample_rate: f64,
     pub tracks: Vec<WaveTrack>,
+    pub track_effects: Vec<Vec<RealtimeEffectSlot>>,
+    pub track_effects_enabled: Vec<bool>,
+    pub master_effects: Vec<RealtimeEffectSlot>,
+    pub master_effects_enabled: bool,
     pub labels: LabelTrack,
     pub selection: SelectedRegion,
     pub tags: Tags,
@@ -355,6 +360,10 @@ impl ProjectSession {
         let mut session = Self {
             sample_rate,
             tracks: Vec::new(),
+            track_effects: Vec::new(),
+            track_effects_enabled: Vec::new(),
+            master_effects: Vec::new(),
+            master_effects_enabled: true,
             labels: LabelTrack::new("Labels"),
             selection: SelectedRegion::default(),
             tags: Tags::new(),
@@ -404,9 +413,52 @@ impl ProjectSession {
             .fold(0.0_f64, f64::max)
     }
 
-    /// Mixes all audible tracks into stereo `(left, right)` at `self.sample_rate`.
+    /// Ensures per-track realtime effect rack vectors match `self.tracks.len()`.
+    pub fn sync_realtime_racks(&mut self) {
+        let n = self.tracks.len();
+        self.track_effects.resize_with(n, Vec::new);
+        self.track_effects_enabled.resize(n, true);
+    }
+
+    /// Mixes all audible tracks into stereo `(left, right)` at `self.sample_rate`,
+    /// applying enabled non-destructive per-track and master real-time effects.
     pub fn mix_stereo(&self) -> (Vec<f32>, Vec<f32>) {
-        mix_tracks_stereo(&self.tracks, self.sample_rate)
+        let has_track_fx = self.track_effects.iter().enumerate().any(|(i, rack)| {
+            self.track_effects_enabled.get(i).copied().unwrap_or(true)
+                && rack.iter().any(|s| s.enabled)
+        });
+        let (mut l, mut r) = if !has_track_fx {
+            mix_tracks_stereo(&self.tracks, self.sample_rate)
+        } else {
+            let processed: Vec<WaveTrack> = self
+                .tracks
+                .iter()
+                .enumerate()
+                .map(|(i, tr)| {
+                    let enabled = self.track_effects_enabled.get(i).copied().unwrap_or(true);
+                    let rack = self.track_effects.get(i).map(Vec::as_slice).unwrap_or(&[]);
+                    if !enabled || !rack.iter().any(|s| s.enabled) {
+                        return tr.clone();
+                    }
+                    let mut flat = tr.render_flat();
+                    apply_realtime_chain(&mut flat, tr.sample_rate, rack);
+                    let mut nt = WaveTrack::from_channels(tr.name.clone(), tr.sample_rate, flat);
+                    nt.gain = tr.gain;
+                    nt.pan = tr.pan;
+                    nt.muted = tr.muted;
+                    nt.solo = tr.solo;
+                    nt
+                })
+                .collect();
+            mix_tracks_stereo(&processed, self.sample_rate)
+        };
+        if self.master_effects_enabled && self.master_effects.iter().any(|s| s.enabled) {
+            let mut stereo = vec![l, r];
+            apply_realtime_chain(&mut stereo, self.sample_rate, &self.master_effects);
+            r = stereo.pop().unwrap_or_default();
+            l = stereo.pop().unwrap_or_default();
+        }
+        (l, r)
     }
 
     fn selection_sample_range(&self, len: usize, sr: f64) -> (usize, usize) {

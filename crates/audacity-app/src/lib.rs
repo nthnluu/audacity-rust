@@ -30,7 +30,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, TextureHandle, Vec2
 use crate::dialogs::{show_active_dialog, ActiveDialog, DialogOutcome};
 use crate::panels::{
     draw_edit_labels_dialog, draw_export_dialog, draw_mixer_board, draw_preferences_window,
-    ExportAction, ExportDialogState, PreferencesState,
+    draw_realtime_effects_panel, ExportAction, ExportDialogState, PreferencesState,
 };
 use crate::prefs_io::SavedPrefs;
 use crate::timeline::{
@@ -77,6 +77,8 @@ pub struct AudacityApp {
     pub preferences: PreferencesState,
     pub show_mixer_board: bool,
     pub show_edit_labels: bool,
+    pub show_realtime_effects: bool,
+    pub realtime_rack_master: bool,
     pub light_theme: bool,
     pub show_history: bool,
     pub show_clipping: bool,
@@ -133,6 +135,8 @@ impl AudacityApp {
             preferences,
             show_mixer_board: false,
             show_edit_labels: false,
+            show_realtime_effects: false,
+            realtime_rack_master: false,
             light_theme: saved.light_theme,
             show_history: false,
             show_clipping: saved.show_clipping,
@@ -1229,6 +1233,11 @@ impl AudacityApp {
 
             // Audacity 3.7.9 categorized Effect menu tree
             ui.menu_button("Effect", |ui| {
+                if ui.button("Add Realtime Effects").clicked() {
+                    self.show_realtime_effects = !self.show_realtime_effects;
+                    ui.close_menu();
+                }
+                ui.separator();
                 let repeat_lbl = match &self.last_effect {
                     Some(cmd) => format!("Repeat {}", Self::effect_display_name(cmd)),
                     None => "Repeat Last Effect".to_owned(),
@@ -2214,6 +2223,8 @@ impl AudacityApp {
             }
         } else if key(egui::Key::R) {
             self.toggle_record(screen_w);
+        } else if key(egui::Key::E) {
+            self.show_realtime_effects = !self.show_realtime_effects;
         } else if key(egui::Key::L) {
             self.looping = !self.looping;
             self.player.set_looping(self.looping);
@@ -2453,6 +2464,17 @@ impl AudacityApp {
             });
         });
 
+        // Real-Time Effects side rack (left dock, matching Audacity 3.7.9)
+        if draw_realtime_effects_panel(
+            ctx,
+            &mut self.show_realtime_effects,
+            self.focused_track,
+            &mut self.realtime_rack_master,
+            &mut self.session,
+        ) {
+            self.refresh_mix_and_meters();
+        }
+
         // Optional right History drawer (interactive clickable Undo History!)
         if self.show_history {
             let mut jump_target = None;
@@ -2610,6 +2632,11 @@ impl AudacityApp {
         }
         if events.open_edit_labels {
             self.show_edit_labels = true;
+        }
+        if let Some(ti) = events.open_effects_rack {
+            self.focused_track = ti;
+            self.realtime_rack_master = false;
+            self.show_realtime_effects = true;
         }
         for cmd in events.commands {
             self.dispatch(cmd);

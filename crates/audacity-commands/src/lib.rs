@@ -5,10 +5,12 @@
 
 pub mod aup3_io;
 pub mod parser;
+pub mod realtime;
 pub mod session;
 
 pub use aup3_io::{load_session_aup3, save_session_aup3, LoadedAup3};
 pub use parser::{parse_macro_line, parse_macro_script, ParsedMacroLine};
+pub use realtime::{apply_realtime_chain, RealtimeEffectKind, RealtimeEffectSlot};
 pub use session::{Command, ProjectSession, ProjectSnapshot};
 
 #[cfg(test)]
@@ -98,5 +100,41 @@ mod tests {
             .unwrap();
         assert!(wav_path.exists());
         let _ = std::fs::remove_file(&wav_path);
+    }
+
+    #[test]
+    fn realtime_effect_rack_is_nondestructive() {
+        let mut session = ProjectSession::new(44_100.0);
+        session
+            .execute(Command::NewMonoTrack {
+                name: Some("Vocal".into()),
+            })
+            .unwrap();
+        session
+            .execute(Command::Tone {
+                waveform: Waveform::Sine,
+                frequency: 440.0,
+                amplitude: 0.5,
+                duration: 0.05,
+            })
+            .unwrap();
+        let raw_before = session.tracks[0].render_flat();
+        let (dry_l, _) = session.mix_stereo();
+
+        session.sync_realtime_racks();
+        session.track_effects[0].push(RealtimeEffectSlot::new(RealtimeEffectKind::BassAndTreble(
+            audacity_effects::BassTrebleParams {
+                bass_db: 0.0,
+                treble_db: 0.0,
+                gain_db: -6.0,
+            },
+        )));
+        let (wet_l, _) = session.mix_stereo();
+
+        // Underlying clip samples are untouched, while live mix reflects the -6 dB realtime rack!
+        assert_eq!(session.tracks[0].render_flat(), raw_before);
+        let dry_peak = dry_l.iter().fold(0.0_f32, |a, &x| a.max(x.abs()));
+        let wet_peak = wet_l.iter().fold(0.0_f32, |a, &x| a.max(x.abs()));
+        assert!(wet_peak < dry_peak * 0.6 && wet_peak > dry_peak * 0.4);
     }
 }

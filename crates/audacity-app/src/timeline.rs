@@ -79,6 +79,7 @@ pub struct TimelineEvents {
     pub set_ruler_mode: Option<RulerMode>,
     pub toggle_looping: bool,
     pub open_edit_labels: bool,
+    pub open_effects_rack: Option<usize>,
     pub mix_dirty: bool,
 }
 
@@ -659,6 +660,13 @@ pub fn draw_track_lane(
                                     if ui.add(solo_btn).clicked() {
                                         track.solo = !track.solo;
                                         events.mix_dirty = true;
+                                    }
+                                    if ui
+                                        .add(egui::Button::new("Effects").fill(btn_idle))
+                                        .clicked()
+                                    {
+                                        events.focus_track = Some(track_idx);
+                                        events.open_effects_rack = Some(track_idx);
                                     }
                                 });
 

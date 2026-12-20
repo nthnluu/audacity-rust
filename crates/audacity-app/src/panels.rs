@@ -6,6 +6,10 @@
 
 use std::path::PathBuf;
 
+use audacity_commands::{ProjectSession, RealtimeEffectKind, RealtimeEffectSlot};
+use audacity_effects::{
+    BassTrebleParams, CompressorParams, DistortionParams, PhaserParams, ReverbParams, WahwahParams,
+};
 use audacity_io::{
     export_aiff_file, export_flac_file, export_raw_file, export_wav_file, list_input_devices,
     list_output_devices, measure_peak_rms, WavFormat,
@@ -813,4 +817,365 @@ pub fn draw_edit_labels_dialog(
         *open = false;
     }
     committed
+}
+
+/// Renders Audacity 3.7.9's non-destructive Real-Time Effects side rack (`lib-realtime-effects`).
+/// Returns `true` if any real-time slot or parameter changed (requiring a live mix refresh).
+pub fn draw_realtime_effects_panel(
+    ctx: &egui::Context,
+    open: &mut bool,
+    focused_track: usize,
+    use_master: &mut bool,
+    session: &mut ProjectSession,
+) -> bool {
+    if !*open {
+        return false;
+    }
+    session.sync_realtime_racks();
+    let mut dirty = false;
+
+    egui::SidePanel::left("realtime_effects_panel")
+        .default_width(250.0)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading("Effects");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("×").clicked() {
+                        *open = false;
+                    }
+                });
+            });
+            ui.horizontal(|ui| {
+                if ui.selectable_label(!*use_master, "Track").clicked() {
+                    *use_master = false;
+                }
+                if ui.selectable_label(*use_master, "Master").clicked() {
+                    *use_master = true;
+                }
+            });
+            ui.separator();
+
+            let (rack_name, rack_enabled, slots): (
+                String,
+                &mut bool,
+                &mut Vec<RealtimeEffectSlot>,
+            ) = if *use_master || session.tracks.is_empty() {
+                (
+                    "Master".to_owned(),
+                    &mut session.master_effects_enabled,
+                    &mut session.master_effects,
+                )
+            } else {
+                let ti = focused_track.min(session.tracks.len() - 1);
+                (
+                    session.tracks[ti].name.clone(),
+                    &mut session.track_effects_enabled[ti],
+                    &mut session.track_effects[ti],
+                )
+            };
+
+            ui.horizontal(|ui| {
+                ui.strong(&rack_name);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.checkbox(rack_enabled, "Active").changed() {
+                        dirty = true;
+                    }
+                });
+            });
+
+            ui.menu_button("+ Add effect ▾", |ui| {
+                let choices: &[(&str, RealtimeEffectKind)] = &[
+                    (
+                        "Bass and Treble",
+                        RealtimeEffectKind::BassAndTreble(BassTrebleParams::default()),
+                    ),
+                    (
+                        "High-Pass Filter",
+                        RealtimeEffectKind::HighPass {
+                            cutoff_hz: 120.0,
+                            order: 2,
+                        },
+                    ),
+                    (
+                        "Low-Pass Filter",
+                        RealtimeEffectKind::LowPass {
+                            cutoff_hz: 4000.0,
+                            order: 2,
+                        },
+                    ),
+                    (
+                        "Notch Filter",
+                        RealtimeEffectKind::Notch {
+                            freq_hz: 60.0,
+                            q: 4.0,
+                        },
+                    ),
+                    (
+                        "Compressor",
+                        RealtimeEffectKind::Compressor(CompressorParams::default()),
+                    ),
+                    ("Limiter", RealtimeEffectKind::Limiter { limit_db: -1.0 }),
+                    (
+                        "Reverb",
+                        RealtimeEffectKind::Reverb(ReverbParams::default()),
+                    ),
+                    (
+                        "Distortion",
+                        RealtimeEffectKind::Distortion(DistortionParams::default()),
+                    ),
+                    (
+                        "Phaser",
+                        RealtimeEffectKind::Phaser(PhaserParams::default()),
+                    ),
+                    (
+                        "Wahwah",
+                        RealtimeEffectKind::Wahwah(WahwahParams::default()),
+                    ),
+                    (
+                        "Tremolo",
+                        RealtimeEffectKind::Tremolo {
+                            freq_hz: 4.0,
+                            wetness_pct: 40.0,
+                        },
+                    ),
+                    (
+                        "Noise Gate",
+                        RealtimeEffectKind::NoiseGate {
+                            threshold_db: -40.0,
+                            level_reduction_db: -24.0,
+                        },
+                    ),
+                ];
+                for (label, kind) in choices {
+                    if ui.button(*label).clicked() {
+                        slots.push(RealtimeEffectSlot::new(kind.clone()));
+                        dirty = true;
+                        ui.close_menu();
+                    }
+                }
+            });
+
+            ui.separator();
+
+            let mut remove_idx = None;
+            let mut move_up = None;
+            let mut move_down = None;
+            let total = slots.len();
+
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                for (i, slot) in slots.iter_mut().enumerate() {
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if ui.checkbox(&mut slot.enabled, "").changed() {
+                                dirty = true;
+                            }
+                            if ui
+                                .selectable_label(slot.expanded, slot.kind.name())
+                                .clicked()
+                            {
+                                slot.expanded = !slot.expanded;
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.small_button("×").clicked() {
+                                        remove_idx = Some(i);
+                                    }
+                                    if i + 1 < total && ui.small_button("↓").clicked() {
+                                        move_down = Some(i);
+                                    }
+                                    if i > 0 && ui.small_button("↑").clicked() {
+                                        move_up = Some(i);
+                                    }
+                                },
+                            );
+                        });
+                        if slot.expanded {
+                            match &mut slot.kind {
+                                RealtimeEffectKind::BassAndTreble(p) => {
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.bass_db, -15.0..=15.0)
+                                                .text("Bass"),
+                                        )
+                                        .changed();
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.treble_db, -15.0..=15.0)
+                                                .text("Treble"),
+                                        )
+                                        .changed();
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.gain_db, -15.0..=15.0)
+                                                .text("Gain"),
+                                        )
+                                        .changed();
+                                }
+                                RealtimeEffectKind::HighPass { cutoff_hz, order }
+                                | RealtimeEffectKind::LowPass { cutoff_hz, order } => {
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(cutoff_hz, 20.0..=16000.0)
+                                                .logarithmic(true)
+                                                .text("Hz"),
+                                        )
+                                        .changed();
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(order, 2..=8)
+                                                .step_by(2.0)
+                                                .text("Order"),
+                                        )
+                                        .changed();
+                                }
+                                RealtimeEffectKind::Notch { freq_hz, q } => {
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(freq_hz, 20.0..=16000.0)
+                                                .logarithmic(true)
+                                                .text("Hz"),
+                                        )
+                                        .changed();
+                                    dirty |= ui
+                                        .add(egui::Slider::new(q, 0.5..=20.0).text("Q"))
+                                        .changed();
+                                }
+                                RealtimeEffectKind::Compressor(p) => {
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.threshold_db, -60.0..=0.0)
+                                                .text("Thresh"),
+                                        )
+                                        .changed();
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.ratio, 1.0..=20.0)
+                                                .text("Ratio"),
+                                        )
+                                        .changed();
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.makeup_db, 0.0..=24.0)
+                                                .text("Makeup"),
+                                        )
+                                        .changed();
+                                }
+                                RealtimeEffectKind::Limiter { limit_db } => {
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(limit_db, -12.0..=0.0)
+                                                .text("Limit dB"),
+                                        )
+                                        .changed();
+                                }
+                                RealtimeEffectKind::Reverb(p) => {
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.room_scale, 0.0..=100.0)
+                                                .text("Room"),
+                                        )
+                                        .changed();
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.reverberance, 0.0..=100.0)
+                                                .text("Reverb"),
+                                        )
+                                        .changed();
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.wet_gain_db, -20.0..=10.0)
+                                                .text("Wet dB"),
+                                        )
+                                        .changed();
+                                }
+                                RealtimeEffectKind::Distortion(p) => {
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.threshold_db, -30.0..=0.0)
+                                                .text("Thresh"),
+                                        )
+                                        .changed();
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.drive, 0.0..=100.0)
+                                                .text("Drive"),
+                                        )
+                                        .changed();
+                                }
+                                RealtimeEffectKind::Phaser(p) => {
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.freq_hz, 0.1..=4.0)
+                                                .text("LFO Hz"),
+                                        )
+                                        .changed();
+                                    dirty |= ui
+                                        .add(egui::Slider::new(&mut p.depth, 0..=255).text("Depth"))
+                                        .changed();
+                                }
+                                RealtimeEffectKind::Wahwah(p) => {
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.freq_hz, 0.1..=4.0)
+                                                .text("LFO Hz"),
+                                        )
+                                        .changed();
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(&mut p.depth_pct, 0..=100)
+                                                .text("Depth"),
+                                        )
+                                        .changed();
+                                }
+                                RealtimeEffectKind::Tremolo {
+                                    freq_hz,
+                                    wetness_pct,
+                                } => {
+                                    dirty |= ui
+                                        .add(egui::Slider::new(freq_hz, 0.2..=20.0).text("LFO Hz"))
+                                        .changed();
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(wetness_pct, 0.0..=100.0)
+                                                .text("Wet %"),
+                                        )
+                                        .changed();
+                                }
+                                RealtimeEffectKind::NoiseGate {
+                                    threshold_db,
+                                    level_reduction_db,
+                                } => {
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(threshold_db, -80.0..=0.0)
+                                                .text("Thresh"),
+                                        )
+                                        .changed();
+                                    dirty |= ui
+                                        .add(
+                                            egui::Slider::new(level_reduction_db, -60.0..=0.0)
+                                                .text("Reduce"),
+                                        )
+                                        .changed();
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+
+            if let Some(rm) = remove_idx {
+                slots.remove(rm);
+                dirty = true;
+            } else if let Some(u) = move_up {
+                slots.swap(u - 1, u);
+                dirty = true;
+            } else if let Some(d) = move_down {
+                slots.swap(d, d + 1);
+                dirty = true;
+            }
+        });
+
+    dirty
 }
