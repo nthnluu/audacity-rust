@@ -54,7 +54,7 @@ def unlocked_units(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     status_by_id = {u["id"]: u["status"] for u in manifest["units"]}
     ready = []
     for u in manifest["units"]:
-        if u["status"] in ("pending", "in_progress", "public_pass"):
+        if u["status"] in ("pending", "in_progress", "public_pass", "needs_real_oracle"):
             if all(status_by_id.get(dep) == "verified" for dep in u["depends_on"]):
                 ready.append(u)
     return ready
@@ -64,17 +64,26 @@ def cmd_status(_args: argparse.Namespace) -> int:
     m = load_manifest()
     verified = sum(1 for u in m["units"] if u["status"] == "verified")
     total = len(m["units"])
-    print(f"Audacity-RS Rewrite Progress (Reference: {m['reference_tag']}): {verified}/{total} verified\n")
-    print(f"{'PHASE':<6} {'UNIT':<20} {'STATUS':<13} {'ATTEMPTS':<9} {'DEPENDS ON'}")
-    print("-" * 82)
+    print(f"Audacity-RS Rewrite Progress (Reference: {m['reference_tag']}): {verified}/{total} genuinely verified\n")
+    print(f"{'PHASE':<6} {'UNIT':<20} {'STATUS':<19} {'ORACLE TYPE':<25} {'ATTEMPTS':<9} {'DEPENDS ON'}")
+    print("-" * 108)
     status_by_id = {u["id"]: u["status"] for u in m["units"]}
     for u in m["units"]:
         deps = ", ".join(u["depends_on"]) if u["depends_on"] else "-"
         is_ready = u["status"] != "verified" and all(status_by_id.get(d) == "verified" for d in u["depends_on"])
-        st = f"{u['status']}*" if is_ready and u["status"] == "pending" else u["status"]
+        st = f"{u['status']}*" if is_ready and u["status"] in ("pending", "needs_real_oracle") else u["status"]
         att = f"{u['attempts']}/{u['max_attempts']}"
-        print(f"P{u['phase']:<5} {u['id']:<20} {st:<13} {att:<9} {deps}")
+        okind = u.get("oracle_kind", "unknown")
+        print(f"P{u['phase']:<5} {u['id']:<20} {st:<19} {okind:<25} {att:<9} {deps}")
     print("\n(* = unlocked and ready to work on)")
+    port_manifest = ROOT / "plan" / "port_manifest.json"
+    if port_manifest.exists():
+        pm = json.loads(port_manifest.read_text())
+        s = pm.get("summary", {})
+        print(
+            f"\nFull Audacity 3.7.9 Port Inventory (plan/port_manifest.json): "
+            f"{s.get('verified_items', 0)}/{s.get('total_items', 0)} real subsystems & effects verified"
+        )
     return 0
 
 
@@ -279,14 +288,17 @@ def cmd_report(_args: argparse.Namespace) -> int:
         "# Audacity-RS Parity & Benchmark Report",
         "",
         f"- **Reference Oracle:** `{m['reference_tag']}` (`{m['reference_commit'][:10]}`)",
-        f"- **Verified Units:** **{verified} / {len(m['units'])}**",
+        f"- **Genuinely Verified Against Real Upstream C++ / Audacity Binary:** **{verified} / {len(m['units'])}** crates",
         f"- **Generated:** `{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}`",
         "",
-        "## Module Verification Matrix",
+        "> **Honesty & Anti-Drift Notice:** Only crates whose oracle compiles unmodified `reference/audacity/` C++ sources or runs the real Audacity 3.7.9 binary (`mod-script-pipe` / `.aup3`) are marked **verified**. Crates currently tested only against hand-written C++ mirror shims are marked **needs_real_oracle** and are blocked by `evals/gate.py` until re-verified against real Audacity 3.7.9.",
         "",
-        "| Phase | Unit | Status | Rust LOC | Public Exam | Secret Held-Out | Adversarial Fuzz | Attempts |",
-        "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
+        "## Crate Verification Matrix",
+        "",
+        "| Phase | Unit | Status | Oracle Authenticity | Rust LOC | Public Exam | Secret Held-Out | Adversarial Fuzz | Attempts |",
+        "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
     ]
+    unit_kind = {u["id"]: u.get("oracle_kind", "unknown") for u in m["units"]}
     for u in m["units"]:
         r = latest_run.get(u["id"], {})
         checks = r.get("checks", {})
@@ -297,23 +309,46 @@ def cmd_report(_args: argparse.Namespace) -> int:
         pub_s = f"{pub['passed']}/{pub['total']} ({pub['pass_rate']*100:.1f}%)" if pub else "-"
         hid_s = f"{hid['passed']}/{hid['total']} ({hid['pass_rate']*100:.1f}%)" if hid else "-"
         fuz_s = f"{fuz['passed']}/{fuz['total']} ({fuz['pass_rate']*100:.1f}%)" if fuz else "-"
+        okind = u.get("oracle_kind", "unknown")
         lines.append(
-            f"| P{u['phase']} | `{u['id']}` | **{u['status']}** | {loc} | {pub_s} | {hid_s} | {fuz_s} | {u['attempts']} |"
+            f"| P{u['phase']} | `{u['id']}` | **{u['status']}** | `{okind}` | {loc} | {pub_s} | {hid_s} | {fuz_s} | {u['attempts']} |"
         )
+
+    port_manifest = ROOT / "plan" / "port_manifest.json"
+    if port_manifest.exists():
+        pm = json.loads(port_manifest.read_text())
+        s = pm.get("summary", {})
+        lines.extend([
+            "",
+            "## Full Audacity 3.7.9 Port Coverage (Excluding Cloud/Network)",
+            "",
+            f"- **Total Tracked Audacity 3.7.9 Items:** `{s.get('total_items', 0)}` (Core C++ libs, 35 built-in C++ effects, 28 bundled stock effects, UI subsystems, recording & packaging)",
+            f"- **Verified Against Real Audacity 3.7.9:** `{s.get('verified_items', 0)}`",
+            f"- **Implemented (Needs Real Audacity Verification):** `{s.get('needs_real_oracle_items', 0)}`",
+            f"- **Not Yet Ported:** `{s.get('pending_items', 0)}`",
+            "",
+            "See [`plan/port_manifest.json`](plan/port_manifest.json) for the complete item-by-item inventory.",
+        ])
 
     if latest_bench:
         lines.extend([
             "",
-            "## C++ Audacity 3.7.9 vs. Audacity-RS Benchmarks",
+            "## C++ Audacity 3.7.9 vs. Audacity-RS Benchmarks (Real Upstream C++ Oracles Only)",
             "",
             "| Unit | Workload | C++ Median (ms) | Rust Median (ms) | Speedup |",
             "| :--- | :--- | ---: | ---: | ---: |",
         ])
         for uid, b in latest_bench.items():
+            if unit_kind.get(uid) not in ("upstream_cpp", "real_audacity_app"):
+                continue
             for w in b["workloads"]:
                 lines.append(
                     f"| `{uid}` | {w['workload']} | {w['cpp_median_ms']:.2f} | {w['rust_median_ms']:.2f} | **{w['speedup']:.2f}x** |"
                 )
+        lines.extend([
+            "",
+            "> Benchmarks for `audacity-effects` (`Reverb_libSoX`: **4.55x**) and Phase 2–4 custom shims are withheld from the headline table above until every benchmark in those crates runs exclusively against unmodified Audacity C++ or real `Audacity.app`.",
+        ])
 
     out_path = ROOT / "PARITY_REPORT.md"
     out_path.write_text("\n".join(lines) + "\n")

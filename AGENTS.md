@@ -4,15 +4,17 @@ This repository is designed for **autonomous, verification-gated porting** of Au
 
 ## Golden Rules (Non-Negotiable)
 
-1. **Old Audacity 3.7.9 is the answer key.** Every core library crate MUST be verified differentially against real C++ Audacity 3.7.9 (`reference/audacity` or `reference/bin/Audacity.app`).
+1. **Old Audacity 3.7.9 is the answer key — NO FAKE C++ SHIMS.** Every gated unit MUST verify against either **(a)** unmodified upstream C++ files compiled directly from `reference/audacity/` (`oracle_kind: "upstream_cpp"`) OR **(b)** the real Audacity 3.7.9 binary (`oracle_kind: "real_audacity_app"`, via `oracle/e2e/real_audacity_oracle.py` + lossless `.aup3` round-trips). Hand-written C++ mirror re-implementations are **strictly forbidden** and blocked by `evals/gate.py`.
 2. **Never weaken the exam.** Do NOT modify `evals/` or `plan/tolerances.json` to make a failing Rust port pass. `evals/gate.py` enforces SHA-256 integrity over all immutable eval files.
-3. **Write evals *before* implementing a new unit.** When starting a unit that does not yet have `oracle/shims/oracle_<unit>.cpp` or `evals/suites/<unit>.py`:
-   - First build the C++ oracle shim compiling unmodified upstream C++ files from `reference/audacity/` (`-ffp-contract=off` for strict IEEE-754 reproducibility).
+3. **Write evals *before* implementing a new unit.** When starting a unit that does not yet have a real upstream oracle or `evals/suites/<unit>.py`:
+   - First build the C++ oracle shim compiling unmodified upstream C++ files from `reference/audacity/` (`-ffp-contract=off` for strict IEEE-754 reproducibility) or wire up `real_audacity_oracle.py`.
    - Write comprehensive `public_cases()`, `hidden_cases()`, `fuzz_cases(seed)`, and `benchmark_cases()` in `evals/suites/<unit>.py`.
    - Lock checksums with `./tools/harness.py lock-evals` and commit the eval suite in its own commit (`test(evals): ...`) **before** writing the Rust implementation.
-4. **Zero cheats, zero warnings.** Crates must pass `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, the anti-cheat static scan, public practice tests, secret held-out tests, and fresh seeded adversarial fuzzing.
-5. **Log war stories.** Whenever differential testing exposes a subtle Audacity C++ quirk, edge case, or UB, append a short entry to `telemetry/war-stories.md`.
-6. **Keep commits clean and public-ready.** Make one logical commit per eval suite and one logical commit per verified unit. Never commit `reference/`, `target/`, `oracle/build/`, or local absolute paths.
+4. **Zero cheats, zero warnings.** Crates must pass `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, the anti-cheat static scan, oracle authenticity audit, public practice tests, secret held-out tests, and fresh seeded adversarial fuzzing.
+5. **Visual GUI verification.** Any UI change in `crates/audacity-app` must be visually inspected via rendered screenshots against Audacity 3.7.9 (never rely solely on "rendered without panicking").
+6. **Subagent thinking & model budget.** When delegating porting, DSP debugging, C++ oracle plumbing, or UI architecture to subagents, always use full-strength reasoning (`Model: "inherit"` or `"pro"` — never downgrade non-trivial porting tasks to lite/small models).
+7. **Log war stories.** Whenever differential testing exposes a subtle Audacity C++ quirk, edge case, or UB, append a short entry to `telemetry/war-stories.md`.
+8. **Keep commits clean and public-ready.** Make one logical commit per eval suite and one logical commit per verified unit. Never commit `reference/`, `target/`, `oracle/build/`, or local absolute paths.
 
 ## Step-by-Step Autonomous Loop
 

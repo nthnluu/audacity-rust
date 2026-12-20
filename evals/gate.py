@@ -137,6 +137,32 @@ def build_rust_oracle(unit: dict[str, Any]) -> tuple[bool, Path | None, str]:
     return bin_path.exists(), bin_path, out
 
 
+def verify_oracle_authenticity(unit_id: str, unit: dict[str, Any]) -> tuple[bool, str]:
+    """Enforces that gated units verify against REAL Audacity 3.7.9 (never custom C++ mirror shims)."""
+    kind = unit.get("oracle_kind", "custom_shim_unverified")
+    allowed = {"upstream_cpp", "real_audacity_app", "visual_and_e2e_gui"}
+    if kind not in allowed:
+        return (
+            False,
+            f"oracle_kind='{kind}' is not a real Audacity 3.7.9 oracle "
+            f"(must be one of {sorted(allowed)}; custom C++ mirror shims are banned).",
+        )
+    if kind == "upstream_cpp":
+        build_py = (ROOT / "oracle" / "build_oracle.py").read_text()
+        fn_name = f"def build_{unit_id.replace('-', '_')}("
+        idx = build_py.find(fn_name)
+        if idx == -1:
+            return False, f"Missing builder {fn_name} in oracle/build_oracle.py"
+        next_def = build_py.find("\ndef ", idx + 1)
+        body = build_py[idx:] if next_def == -1 else build_py[idx:next_def]
+        if "REF /" not in body:
+            return (
+                False,
+                f"Builder {fn_name} does not compile or include any unmodified files from reference/audacity/!",
+            )
+    return True, f"real oracle verified ({kind})"
+
+
 def run_gate(unit_id: str, skip_integrity: bool = False) -> tuple[bool, dict[str, Any]]:
     t_start = time.perf_counter()
     manifest = json.loads((ROOT / "plan" / "manifest.json").read_text())
@@ -152,11 +178,21 @@ def run_gate(unit_id: str, skip_integrity: bool = False) -> tuple[bool, dict[str
     summary: dict[str, Any] = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "unit": unit_id,
+        "oracle_kind": unit.get("oracle_kind", "unknown"),
         "passed": False,
         "checks": {},
     }
 
     print(f"=== AUDACITY-RS GATE: {unit_id} ===")
+
+    # 0. Real Oracle Authenticity Check (prevents oracle drift / custom C++ mirror shims)
+    ok_oracle, oracle_msg = verify_oracle_authenticity(unit_id, unit)
+    summary["checks"]["oracle_authenticity"] = {"passed": ok_oracle, "detail": oracle_msg}
+    if not ok_oracle:
+        print(f"[FAIL] Oracle authenticity check failed: {oracle_msg}")
+        _log_telemetry(summary, t_start)
+        return False, summary
+    print(f"[PASS] Oracle authenticity: {oracle_msg}")
 
     # 1. Immutable eval integrity
     if not skip_integrity:

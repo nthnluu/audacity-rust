@@ -1,0 +1,42 @@
+# Headless Verification & Autonomous Porting Lab for Audacity-RS
+# Runs real Audacity 3.7.9 invisibly under Xvfb + Rust toolchain + offscreen GUI screenshot capture.
+# NOTE: End users NEVER need Docker — this container is purely for headless CI & 24/7 cloud porting.
+
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV RUSTUP_HOME=/usr/local/rustup
+ENV CARGO_HOME=/usr/local/cargo
+ENV PATH=/usr/local/cargo/bin:$PATH
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    audacity \
+    build-essential \
+    ca-certificates \
+    clang \
+    cmake \
+    curl \
+    git \
+    libasound2-dev \
+    libgl1-mesa-dri \
+    libgtk-3-dev \
+    libsqlite3-dev \
+    libxkbcommon-dev \
+    mesa-utils \
+    ninja-build \
+    pkg-config \
+    python3 \
+    python3-pip \
+    tmux \
+    xvfb \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable \
+    && rustup component add rustfmt clippy
+
+WORKDIR /workspace
+
+# Verify tools inside image
+RUN rustc --version && cargo --version && clang++ --version && audacity --version || true
+
+CMD ["bash"]
