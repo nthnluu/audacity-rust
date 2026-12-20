@@ -14,7 +14,6 @@ audacity-io = { path = "../audacity-io" }
 audacity-mixer = { path = "../audacity-mixer" }
 audacity-project = { path = "../audacity-project" }
 audacity-tracks = { path = "../audacity-tracks" }
-serde = { workspace = true }
 serde_json = { workspace = true }
 
 [[bin]]

@@ -489,7 +489,6 @@ dependencies = [
  "audacity-mixer",
  "audacity-project",
  "audacity-tracks",
- "serde",
  "serde_json",
 ]
 
@@ -536,7 +535,6 @@ dependencies = [
 name = "audacity-math"
 version = "0.1.0"
 dependencies = [
- "serde",
  "serde_json",
 ]
 
