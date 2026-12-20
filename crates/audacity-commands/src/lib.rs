@@ -57,6 +57,16 @@ mod tests {
                 text: "Hook".into(),
             })
             .unwrap();
+        session.tracks[0].clips[0]
+            .envelope
+            .insert_or_replace(0.02, 0.5);
+        session.execute(Command::AddTimeTrack).unwrap();
+        session
+            .time_track
+            .as_mut()
+            .unwrap()
+            .envelope
+            .insert_or_replace(0.02, 1.25);
         session
             .execute(Command::SaveAup3 { path: tmp.clone() })
             .unwrap();
@@ -73,6 +83,10 @@ mod tests {
         assert_eq!(loaded.labels.labels.len(), 1);
         assert_eq!(loaded.labels.labels[0].title, "Hook");
         assert_eq!(loaded.tags.get("TITLE"), Some("Audacity-RS Test"));
+        assert!(!loaded.tracks[0].clips[0].envelope.points().is_empty());
+        assert!((loaded.tracks[0].clips[0].envelope.get_value(0.02) - 0.5).abs() < 1e-6);
+        let tt = loaded.time_track.as_ref().expect("TimeTrack restored");
+        assert!((tt.speed_at(0.02) - 1.25).abs() < 1e-6);
         assert_eq!(
             session.tracks[0].render_flat(),
             loaded.tracks[0].render_flat()

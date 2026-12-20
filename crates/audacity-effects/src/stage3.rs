@@ -760,7 +760,7 @@ pub fn adjustable_fade(samples: &mut [f32], start_gain: f64, end_gain: f64, mid_
         1.0 - curve * 3.0
     };
     for (i, s) in samples.iter_mut().enumerate() {
-        let x = (i as f64) / ((n - 1) as f64);
+        let x = (i as f64) / (n as f64);
         let shaped = x.powf(exp);
         let gain = start_gain + shaped * (end_gain - start_gain);
         *s *= gain as f32;

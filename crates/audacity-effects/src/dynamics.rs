@@ -67,3 +67,9 @@ pub fn limiter(samples: &[f32], sample_rate: f64, limit_db: f64) -> Vec<f32> {
         },
     )
 }
+
+/// Legacy Limiter Hard Clip mode (`plug-ins/legacy-limiter.ny`: `(clip *track* thresh-lin)`).
+pub fn legacy_limiter_hard_clip(samples: &[f32], thresh_db: f64) -> Vec<f32> {
+    let thresh = 10.0_f64.powf(thresh_db / 20.0) as f32;
+    samples.iter().map(|&s| s.clamp(-thresh, thresh)).collect()
+}

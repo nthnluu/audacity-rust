@@ -317,23 +317,47 @@ pub fn distortion(samples: &[f32], params: &DistortionParams) -> Vec<f32> {
         .collect()
 }
 
-/// Changes playback speed & pitch jointly by `percent_change` (`-99.0..=400.0`), matching `ChangeSpeedBase`.
+/// Changes playback speed & pitch jointly by `percent_change` (`-99.0..=400.0`), matching
+/// `ChangeSpeedBase` using a band-limited Blackman-windowed sinc resampler.
 pub fn change_speed(samples: &[f32], percent_change: f64) -> Vec<f32> {
     if samples.is_empty() {
         return Vec::new();
     }
     let factor = (1.0 + percent_change / 100.0).clamp(0.01, 50.0);
     let new_len = ((samples.len() as f64) / factor).round().max(1.0) as usize;
+    let cutoff = (1.0 / factor).min(1.0);
+    const HALF_TAPS: isize = 12;
+    let half_f = HALF_TAPS as f64;
+    let n_isize = samples.len() as isize;
     let mut out = vec![0.0_f32; new_len];
-    let last = samples.len() - 1;
+
     for (i, dst) in out.iter_mut().enumerate() {
         let pos = (i as f64) * factor;
-        let i0 = pos.floor() as usize;
-        let frac = pos - (i0 as f64);
-        *dst = if i0 >= last {
-            samples[last]
+        let center = pos.floor() as isize;
+        let mut acc = 0.0_f64;
+        let mut w_sum = 0.0_f64;
+        for k in (center - HALF_TAPS + 1)..=(center + HALF_TAPS) {
+            let d = pos - (k as f64);
+            let u = d / half_f;
+            if u.abs() >= 1.0 {
+                continue;
+            }
+            let win = 0.42 + 0.5 * (PI * u).cos() + 0.08 * (2.0 * PI * u).cos();
+            let xd = PI * cutoff * d;
+            let sinc = if xd.abs() < 1e-12 {
+                cutoff
+            } else {
+                cutoff * xd.sin() / xd
+            };
+            let w = win * sinc;
+            let idx = k.clamp(0, n_isize - 1) as usize;
+            acc += f64::from(samples[idx]) * w;
+            w_sum += w;
+        }
+        *dst = if w_sum.abs() > 1e-12 {
+            (acc / w_sum) as f32
         } else {
-            (f64::from(samples[i0]) * (1.0 - frac) + f64::from(samples[i0 + 1]) * frac) as f32
+            samples[center.clamp(0, n_isize - 1) as usize]
         };
     }
     out

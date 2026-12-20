@@ -17,7 +17,7 @@ pub use basic::{
     amplify, butterworth_filter, echo, fade_in, fade_out, invert, loudness_normalize, normalize,
     repeat, reverse, truncate_silence,
 };
-pub use dynamics::{compressor, limiter, CompressorParams};
+pub use dynamics::{compressor, legacy_limiter_hard_clip, limiter, CompressorParams};
 pub use generators::{
     generate_chirp, generate_noise, generate_silence, generate_tone, NoiseKind, Waveform,
 };

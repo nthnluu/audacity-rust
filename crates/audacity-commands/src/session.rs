@@ -9,9 +9,9 @@ use audacity_effects::{
     crossfade_tracks, delay, distortion, echo, fade_in, fade_out, filter_curve_eq, find_clipping,
     generate_chirp, generate_dtmf, generate_noise, generate_pluck, generate_rhythm_track,
     generate_risset_drum, generate_silence, generate_tone, graphic_eq, invert, legacy_compressor,
-    limiter, loudness_normalize, noise_gate, noise_reduction, normalize, notch_filter, paulstretch,
-    phaser, repair_selection, repeat, reverse, sample_data_export_text, sample_data_import_text,
-    shelf_filter, sliding_stretch, spectral_delete, spectral_edit_multi,
+    legacy_limiter_hard_clip, limiter, loudness_normalize, noise_gate, noise_reduction, normalize,
+    notch_filter, paulstretch, phaser, repair_selection, repeat, reverse, sample_data_export_text,
+    sample_data_import_text, shelf_filter, sliding_stretch, spectral_delete, spectral_edit_multi,
     spectral_edit_parametric_eq, spectral_edit_shelves, studio_fade_out, tremolo, truncate_silence,
     vocoder, wahwah, AutoDuckParams, BassTrebleParams, CompressorParams, DelayParams,
     DistortionParams, DistortionType, LegacyCompressorParams, NoiseKind, NoiseProfile,
@@ -119,6 +119,9 @@ pub enum Command {
     },
     Limiter {
         limit_db: f64,
+    },
+    LegacyLimiterHardClip {
+        thresh_db: f64,
     },
     Reverb {
         params: ReverbParams,
@@ -829,6 +832,14 @@ impl ProjectSession {
                 });
                 self.push_undo("Limiter");
                 Ok(format!("Applied Limiter ({limit_db:.1} dB)"))
+            }
+            Command::LegacyLimiterHardClip { thresh_db } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                    let processed = legacy_limiter_hard_clip(&ch[s0..s1], thresh_db);
+                    ch[s0..s1].copy_from_slice(&processed);
+                });
+                self.push_undo("Legacy Limiter");
+                Ok(format!("Applied Legacy Limiter ({thresh_db:.1} dB)"))
             }
             Command::Reverb { params } => {
                 self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
@@ -2007,6 +2018,7 @@ impl ProjectSession {
                     &self.tracks,
                     &self.labels,
                     &self.tags,
+                    self.time_track.as_ref(),
                 )?;
                 self.undo.mark_saved();
                 Ok(format!("Saved .aup3 project to {}", path.display()))
@@ -2017,6 +2029,7 @@ impl ProjectSession {
                 self.tracks = loaded.tracks;
                 self.labels = loaded.labels;
                 self.tags = loaded.tags;
+                self.time_track = loaded.time_track;
                 self.selection = SelectedRegion::default();
                 self.undo = UndoManager::new();
                 let init = self.snapshot();
@@ -2227,6 +2240,27 @@ impl ProjectSession {
                     stereo_depth: parsed.get_f64("StereoWidth", 100.0),
                     wet_only: parsed.get_bool("WetOnly", false),
                 },
+            },
+            "StereoToMono" => Command::MixStereoToMono,
+            "AdjustableFade" => Command::AdjustableFade {
+                start_gain: parsed.get_f64("StartGain", 0.0),
+                end_gain: parsed.get_f64("EndGain", 1.0),
+                mid_fade_adjust: parsed.get_f64("Curve", 0.0),
+            },
+            "Delay" => Command::Delay {
+                params: DelayParams {
+                    delay_type: audacity_effects::DelayType::Regular,
+                    gain_db: parsed.get_f64("DecayDb", -6.0),
+                    delay_sec: parsed.get_f64("DelaySec", 0.3),
+                    pitch_change_semitones: parsed.get_f64("Shift", 0.0),
+                    num_echoes: parsed.get_i32("Echoes", 5).max(1) as usize,
+                },
+            },
+            "Limiter" => Command::Limiter {
+                limit_db: parsed.get_f64("ThresholdDb", -3.0),
+            },
+            "LegacyLimiter" => Command::LegacyLimiterHardClip {
+                thresh_db: parsed.get_f64("ThresholdDb", -3.0),
             },
             "Repair" => Command::Repair,
             "StudioFadeOut" => Command::StudioFadeOut,
