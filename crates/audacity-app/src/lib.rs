@@ -7,6 +7,7 @@
 
 pub mod dialogs;
 pub mod panels;
+pub mod prefs_io;
 pub mod timeline;
 
 use std::collections::HashMap;
@@ -31,6 +32,7 @@ use crate::panels::{
     draw_edit_labels_dialog, draw_export_dialog, draw_mixer_board, draw_preferences_window,
     ExportAction, ExportDialogState, PreferencesState,
 };
+use crate::prefs_io::SavedPrefs;
 use crate::timeline::{
     draw_label_track, draw_live_recording_lane, draw_time_ruler, draw_track_lane, format_timecode,
     DragState, EditTool, RulerMode, TimelineEvents, TrackViewMode, LEFT_GUTTER_WIDTH,
@@ -107,10 +109,20 @@ impl Default for AudacityApp {
 
 impl AudacityApp {
     pub fn new() -> Self {
+        let saved = SavedPrefs::load();
+        let mut player = AudioPlayer::new();
+        let mut recorder = AudioRecorder::new();
+        player.set_output_device(saved.output_device.clone());
+        recorder.set_input_device(saved.input_device.clone());
+        let preferences = PreferencesState {
+            preview_length_sec: saved.preview_length_sec,
+            short_seek_sec: saved.short_seek_sec,
+            ..Default::default()
+        };
         Self {
-            session: ProjectSession::new(44_100.0),
-            player: AudioPlayer::new(),
-            recorder: AudioRecorder::new(),
+            session: ProjectSession::new(saved.sample_rate),
+            player,
+            recorder,
             zoom: ZoomInfo::new(0.0, 220.0),
             view_modes: Vec::new(),
             collapsed_tracks: Vec::new(),
@@ -118,14 +130,18 @@ impl AudacityApp {
             active_tool: EditTool::Selection,
             active_dialog: ActiveDialog::None,
             export_dialog: ExportDialogState::default(),
-            preferences: PreferencesState::default(),
+            preferences,
             show_mixer_board: false,
             show_edit_labels: false,
-            light_theme: true,
+            light_theme: saved.light_theme,
             show_history: false,
-            show_clipping: false,
-            show_rms: true,
-            ruler_mode: RulerMode::MinutesAndSeconds,
+            show_clipping: saved.show_clipping,
+            show_rms: saved.show_rms,
+            ruler_mode: if saved.beats_ruler {
+                RulerMode::BeatsAndMeasures
+            } else {
+                RulerMode::MinutesAndSeconds
+            },
             looping: false,
             paused: false,
             previewing: false,
@@ -144,6 +160,22 @@ impl AudacityApp {
             meter_right: measure_peak_rms(&[]),
             spec_cache: HashMap::new(),
         }
+    }
+
+    /// Persists user preferences to `~/.config/audacity-rs/audacity-rs.cfg`.
+    pub fn persist_preferences(&self) {
+        SavedPrefs {
+            light_theme: self.light_theme,
+            sample_rate: self.session.sample_rate,
+            preview_length_sec: self.preferences.preview_length_sec,
+            short_seek_sec: self.preferences.short_seek_sec,
+            show_clipping: self.show_clipping,
+            show_rms: self.show_rms,
+            beats_ruler: self.ruler_mode == RulerMode::BeatsAndMeasures,
+            output_device: self.player.output_device_name().map(str::to_owned),
+            input_device: self.recorder.input_device_name().map(str::to_owned),
+        }
+        .save();
     }
 
     fn is_repeatable_effect(cmd: &Command) -> bool {
@@ -2587,6 +2619,7 @@ impl AudacityApp {
         }
 
         // UI-5 floating panels & dialogs: Preferences, Unified Export Audio, Mixer Board, Edit Labels
+        let prefs_was_open = self.preferences.open;
         let mut sel_out = self.player.output_device_name().map(str::to_owned);
         let mut sel_in = self.recorder.input_device_name().map(str::to_owned);
         let mut devices_changed = false;
@@ -2605,6 +2638,9 @@ impl AudacityApp {
         if devices_changed {
             self.player.set_output_device(sel_out);
             self.recorder.set_input_device(sel_in);
+            self.persist_preferences();
+        } else if prefs_was_open && !self.preferences.open {
+            self.persist_preferences();
         }
 
         if self.export_dialog.open {

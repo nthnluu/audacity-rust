@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 
 use audacity_io::{
-    export_aiff_file, export_raw_file, export_wav_file, list_input_devices, list_output_devices,
-    measure_peak_rms, WavFormat,
+    export_aiff_file, export_flac_file, export_raw_file, export_wav_file, list_input_devices,
+    list_output_devices, measure_peak_rms, WavFormat,
 };
 use audacity_math::{db_to_linear, linear_to_db};
 use audacity_tracks::{Label, LabelTrack, WaveTrack};
@@ -30,6 +30,7 @@ pub enum PrefsTab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportFormat {
     Wav,
+    Flac,
     Aiff,
     Raw,
 }
@@ -38,6 +39,7 @@ impl ExportFormat {
     pub fn label(self) -> &'static str {
         match self {
             Self::Wav => "WAV (Microsoft)",
+            Self::Flac => "FLAC Files",
             Self::Aiff => "AIFF (Apple/SGI)",
             Self::Raw => "RAW (header-less)",
         }
@@ -46,6 +48,7 @@ impl ExportFormat {
     pub fn ext(self) -> &'static str {
         match self {
             Self::Wav => "wav",
+            Self::Flac => "flac",
             Self::Aiff => "aiff",
             Self::Raw => "raw",
         }
@@ -171,6 +174,11 @@ pub fn draw_export_dialog(
                         );
                         ui.selectable_value(
                             &mut state.format,
+                            ExportFormat::Flac,
+                            ExportFormat::Flac.label(),
+                        );
+                        ui.selectable_value(
+                            &mut state.format,
                             ExportFormat::Aiff,
                             ExportFormat::Aiff.label(),
                         );
@@ -182,7 +190,10 @@ pub fn draw_export_dialog(
                     });
             });
 
-            if matches!(state.format, ExportFormat::Wav | ExportFormat::Raw) {
+            if matches!(
+                state.format,
+                ExportFormat::Wav | ExportFormat::Flac | ExportFormat::Raw
+            ) {
                 ui.horizontal(|ui| {
                     ui.label("Encoding:");
                     let enc_lbl = match state.wav_format {
@@ -198,18 +209,20 @@ pub fn draw_export_dialog(
                                 WavFormat::Pcm16,
                                 "Signed 16-bit PCM",
                             );
-                            if state.format == ExportFormat::Wav {
+                            if matches!(state.format, ExportFormat::Wav | ExportFormat::Flac) {
                                 ui.selectable_value(
                                     &mut state.wav_format,
                                     WavFormat::Pcm24,
                                     "Signed 24-bit PCM",
                                 );
                             }
-                            ui.selectable_value(
-                                &mut state.wav_format,
-                                WavFormat::Float32,
-                                "32-bit float",
-                            );
+                            if state.format != ExportFormat::Flac {
+                                ui.selectable_value(
+                                    &mut state.wav_format,
+                                    WavFormat::Float32,
+                                    "32-bit float",
+                                );
+                            }
                         });
                 });
             }
@@ -291,6 +304,16 @@ pub fn draw_export_dialog(
                                 &channels,
                                 state.sample_rate,
                                 state.wav_format,
+                            ),
+                            ExportFormat::Flac => export_flac_file(
+                                &out_path,
+                                &channels,
+                                state.sample_rate,
+                                if state.wav_format == WavFormat::Pcm16 {
+                                    16
+                                } else {
+                                    24
+                                },
                             ),
                             ExportFormat::Aiff => {
                                 export_aiff_file(&out_path, &channels, state.sample_rate)

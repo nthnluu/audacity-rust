@@ -16,7 +16,9 @@ use audacity_effects::{
 };
 use audacity_formats::Tags;
 use audacity_geometry::SelectedRegion;
-use audacity_io::{export_aiff_file, export_wav_file, import_audio_file, WavFormat};
+use audacity_io::{
+    export_aiff_file, export_flac_file, export_wav_file, import_audio_file, WavFormat,
+};
 use audacity_mixer::{mix_and_render, mix_tracks_stereo};
 use audacity_project::UndoManager;
 use audacity_tracks::{Label, LabelTrack, WaveClip, WaveTrack};
@@ -316,6 +318,10 @@ pub enum Command {
     },
     ExportAiff {
         path: PathBuf,
+    },
+    ExportFlac {
+        path: PathBuf,
+        bits_per_sample: u8,
     },
     SaveAup3 {
         path: PathBuf,
@@ -1681,6 +1687,20 @@ impl ProjectSession {
                     .map_err(|e| format!("export AIFF failed: {e}"))?;
                 Ok(format!("Exported AIFF to {}", path.display()))
             }
+            Command::ExportFlac {
+                path,
+                bits_per_sample,
+            } => {
+                let (l, r) = self.mix_stereo();
+                export_flac_file(
+                    &path,
+                    &[l, r],
+                    self.sample_rate.round() as u32,
+                    bits_per_sample,
+                )
+                .map_err(|e| format!("export FLAC failed: {e}"))?;
+                Ok(format!("Exported FLAC to {}", path.display()))
+            }
             Command::SaveAup3 { path } => {
                 save_session_aup3(
                     &path,
@@ -1958,6 +1978,10 @@ impl ProjectSession {
             },
             "ExportAiff" => Command::ExportAiff {
                 path: PathBuf::from(parsed.get_str("Filename", "out.aiff")),
+            },
+            "ExportFlac" => Command::ExportFlac {
+                path: PathBuf::from(parsed.get_str("Filename", "out.flac")),
+                bits_per_sample: parsed.get_i32("Bits", 24).clamp(16, 24) as u8,
             },
             "SaveProject2" | "SaveAup3" => Command::SaveAup3 {
                 path: PathBuf::from(parsed.get_str("Filename", "project.aup3")),
