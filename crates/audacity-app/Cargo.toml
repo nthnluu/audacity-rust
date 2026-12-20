@@ -1,0 +1,22 @@
+[package]
+name = "audacity-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Native Rust desktop audio editor (egui/eframe) & CLI built atop verified Audacity 3.7.9 core crates"
+
+[dependencies]
+audacity-commands = { path = "../audacity-commands" }
+audacity-effects = { path = "../audacity-effects" }
+audacity-geometry = { path = "../audacity-geometry" }
+audacity-io = { path = "../audacity-io" }
+audacity-math = { path = "../audacity-math" }
+audacity-paint = { path = "../audacity-paint" }
+audacity-tracks = { path = "../audacity-tracks" }
+eframe = "0.29"
+rfd = "0.15"
+
+[[bin]]
+name = "audacity-rs"
+path = "src/main.rs"

@@ -12,6 +12,7 @@ members = [
     "crates/audacity-effects",
     "crates/audacity-paint",
     "crates/audacity-commands",
+    "crates/audacity-app",
 ]
 
 [workspace.package]

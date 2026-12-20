@@ -1,8 +1,8 @@
 # Audacity-RS Parity & Benchmark Report
 
 - **Reference Oracle:** `Audacity-3.7.9` (`86d74c7709`)
-- **Verified Units:** **11 / 12**
-- **Generated:** `2026-12-20 05:54 UTC`
+- **Verified Units:** **12 / 12**
+- **Generated:** `2026-12-20 05:58 UTC`
 
 ## Module Verification Matrix
 
@@ -19,7 +19,7 @@
 | P3 | `audacity-effects` | **verified** | 757 | 15/15 (100.0%) | 8/8 (100.0%) | 80/80 (100.0%) | 2 |
 | P4 | `audacity-commands` | **verified** | 1486 | 11/11 (100.0%) | 10/10 (100.0%) | 140/140 (100.0%) | 3 |
 | P4 | `audacity-paint` | **verified** | 225 | 3/3 (100.0%) | 4/4 (100.0%) | 140/140 (100.0%) | 1 |
-| P4 | `audacity-app` | **pending** | - | - | - | - | 0 |
+| P4 | `audacity-app` | **verified** | 1787 | - | - | - | 2 |
 
 ## C++ Audacity 3.7.9 vs. Audacity-RS Benchmarks
 

@@ -263,13 +263,13 @@
         "audacity-paint",
         "audacity-io"
       ],
-      "status": "pending",
+      "status": "verified",
       "crate_path": "crates/audacity-app",
       "cpp_sources": [],
       "oracle_bin": null,
       "rust_oracle_bin": "audacity-rs",
       "max_attempts": 10,
-      "attempts": 0
+      "attempts": 2
     }
   ]
 }
