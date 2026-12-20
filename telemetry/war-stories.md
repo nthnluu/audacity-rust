@@ -26,3 +26,13 @@ A running log of subtle C++ Audacity 3.7.9 quirks, edge cases, and compiler-depe
 
 - **Discovered during:** Auditing `FFT.cpp:597-601` for `hid_deriv_wf2_*`
 - **What happened:** In Audacity's Hamming window derivative, `in[0] *= 0.54` is immediately followed by a loop starting at `ii = 0` that multiplies `in[ii] *= -coeff1 * sin(ii * multiplier)`. Because `sin(0) == 0`, the `0.54` delta at index 0 is wiped out unless the loop starts at `1`. Preserving the exact loop bounds gave 466/466 (100%) parity across all 10 window functions, their derivatives, and both `extraSample` modes.
+
+## 5. Upstream Audacity Bug: `Uuid::GetHash()` Ignores All 16 UUID Bytes (`audacity-formats`)
+
+- **Discovered during:** Auditing `libraries/lib-uuid/Uuid.cpp:260-263`
+- **What happened:** The hash loop iterates `for (uint8_t byte : mData)` and computes `seed ^= hasher(seed) + goldenRatio + (seed << 6) + (seed >> 2);`—passing `seed` instead of `byte`! Every UUID in Audacity 3.7.9 hashes to the exact same constant. In Rust we use standard `#[derive(Hash)]` over all 16 bytes.
+
+## 6. Upstream Audacity Bug: `FromChars` Accepts `':'` as First Digit (`audacity-formats`)
+
+- **Discovered during:** Auditing `libraries/lib-string-utils/FromChars.cpp:69-72`
+- **What happened:** `FastStringToInt` checks `if (result > 10)` instead of `if (result > 9)`. Because `':' - '0' == 10`, `FromChars(":", ...)` succeeds and parses `":"` as integer `10` instead of returning `std::errc::invalid_argument`. Our Rust `from_chars_i64` / `from_chars_u64` cleanly enforces ASCII digits `0..=9` while matching all valid and overflow boundary cases across 354/354 tests.

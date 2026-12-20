@@ -1,0 +1,19 @@
+[package]
+name = "audacity-formats"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Audacity 3.7.9 UUID, URL/URI parsing, strict numeric char conversions, UTF-8 XML serialization, and audio metadata tags."
+
+[dependencies]
+serde_json = { workspace = true, optional = true }
+
+[[bin]]
+name = "audacity-formats-oracle"
+path = "src/bin/audacity_formats_oracle.rs"
+required-features = ["oracle-bin"]
+
+[features]
+default = ["oracle-bin"]
+oracle-bin = ["dep:serde_json"]

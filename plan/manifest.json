@@ -67,7 +67,7 @@
       "title": "Numeric Timecode Formatters, XML, Tags & UUID",
       "description": "Port of lib-numeric-formats, lib-xml, lib-tags, lib-uuid: time/sample/SMPTE/beats formatting & parsing, Audacity XML serialization, metadata tags.",
       "depends_on": [],
-      "status": "pending",
+      "status": "verified",
       "crate_path": "crates/audacity-formats",
       "cpp_sources": [
         "reference/audacity/libraries/lib-numeric-formats/Beats.cpp",
@@ -78,7 +78,7 @@
       "oracle_bin": "oracle/build/oracle_audacity_formats",
       "rust_oracle_bin": "audacity-formats-oracle",
       "max_attempts": 8,
-      "attempts": 0
+      "attempts": 1
     },
     {
       "id": "audacity-geometry",
