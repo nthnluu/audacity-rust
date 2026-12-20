@@ -108,7 +108,7 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([860.0, 540.0])
-            .with_title("Audacity-RS — Rust Audio Editor (Audacity 3.7.9 Parity)"),
+            .with_title("Audacity-RS — Rust Port of Audacity 3.7.9 (WIP)"),
         ..Default::default()
     };
 
@@ -116,7 +116,7 @@ fn main() -> eframe::Result<()> {
         "Audacity-RS",
         options,
         Box::new(move |cc| {
-            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            cc.egui_ctx.set_visuals(egui::Visuals::light());
             let mut app = AudacityApp::new();
             if let Some(path) = open_file {
                 let ext = path

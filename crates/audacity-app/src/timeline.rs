@@ -1,4 +1,5 @@
-//! Interactive multi-track timeline renderer: time ruler, waveforms, spectrograms, selection & labels.
+//! Interactive multi-track timeline renderer: Audacity-aligned time ruler, vertical track panel,
+//! waveforms, spectrograms, selection overlay & labels.
 
 use std::collections::HashMap;
 
@@ -23,7 +24,7 @@ pub struct TimelineEvents {
     pub mix_dirty: bool,
 }
 
-/// Formats seconds into `MM:SS.ms`.
+/// Formats seconds into `MM:SS.ms` for status displays.
 pub fn format_timecode(sec: f64) -> String {
     let s = sec.max(0.0);
     let mins = (s / 60.0).floor() as u64;
@@ -31,12 +32,27 @@ pub fn format_timecode(sec: f64) -> String {
     format!("{mins:02}:{rem:05.2}")
 }
 
-/// Paints the top time ruler with dynamic ticks and click-to-seek behavior.
+/// Formats seconds into crisp Audacity ruler labels (`0.0`, `1.0`, `2.5`, or `1:05`).
+fn format_ruler_tick(sec: f64, step: f64) -> String {
+    let s = sec.max(0.0);
+    if s >= 60.0 {
+        let mins = (s / 60.0).floor() as u64;
+        let rem = s - (mins as f64) * 60.0;
+        format!("{mins}:{rem:04.1}")
+    } else if step < 0.1 {
+        format!("{s:.2}")
+    } else {
+        format!("{s:.1}")
+    }
+}
+
+/// Paints the Audacity-style top time ruler with exact pixel alignment to the track canvas.
 pub fn draw_time_ruler(
     ui: &mut egui::Ui,
     zoom: &ZoomInfo,
     playhead: f64,
     panel_width: f32,
+    light_theme: bool,
     events: &mut TimelineEvents,
 ) {
     let total_width = ui.available_width();
@@ -58,18 +74,41 @@ pub fn draw_time_ruler(
         }
     }
 
+    let (bg, border, tick_col, text_col) = if light_theme {
+        (
+            Color32::from_rgb(238, 240, 244),
+            Color32::from_rgb(185, 190, 200),
+            Color32::from_rgb(90, 96, 110),
+            Color32::from_rgb(45, 50, 60),
+        )
+    } else {
+        (
+            Color32::from_rgb(30, 32, 38),
+            Color32::from_rgb(65, 70, 82),
+            Color32::from_rgb(160, 170, 190),
+            Color32::from_rgb(195, 205, 220),
+        )
+    };
+
     let painter = ui.painter_at(full_rect);
-    painter.rect_filled(full_rect, 0.0, Color32::from_rgb(30, 32, 38));
+    painter.rect_filled(full_rect, 0.0, bg);
+    // Vertical divider separating track control column from timeline ruler
+    painter.line_segment(
+        [
+            Pos2::new(ruler_rect.left(), full_rect.top()),
+            Pos2::new(ruler_rect.left(), full_rect.bottom()),
+        ],
+        Stroke::new(1.0_f32, border),
+    );
     painter.line_segment(
         [
             Pos2::new(full_rect.left(), full_rect.bottom()),
             Pos2::new(full_rect.right(), full_rect.bottom()),
         ],
-        Stroke::new(1.0_f32, Color32::from_rgb(65, 70, 82)),
+        Stroke::new(1.0_f32, border),
     );
 
-    // Choose a readable major tick step based on current zoom
-    let target_sec = 90.0 / zoom.zoom().max(1e-6);
+    let target_sec = 85.0 / zoom.zoom().max(1e-6);
     let nice_steps = [
         0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0,
     ];
@@ -90,31 +129,36 @@ pub fn draw_time_ruler(
                     Pos2::new(x, ruler_rect.bottom() - 8.0),
                     Pos2::new(x, ruler_rect.bottom()),
                 ],
-                Stroke::new(1.0_f32, Color32::from_rgb(160, 170, 190)),
+                Stroke::new(1.0_f32, tick_col),
             );
             painter.text(
-                Pos2::new(x + 3.0, ruler_rect.top() + 4.0),
+                Pos2::new(x + 3.0, ruler_rect.top() + 5.0),
                 egui::Align2::LEFT_TOP,
-                format_timecode(t),
+                format_ruler_tick(t, step),
                 egui::FontId::monospace(10.5),
-                Color32::from_rgb(190, 200, 215),
+                text_col,
             );
         }
         t += step;
     }
 
-    // Playhead triangle
+    // Playhead indicator triangle aligned cleanly to ruler_rect.left()
     let ph_x = ruler_rect.left() + zoom.time_to_position(playhead, 0) as f32;
     if ph_x >= ruler_rect.left() && ph_x <= ruler_rect.right() {
-        painter.circle_filled(
-            Pos2::new(ph_x, ruler_rect.bottom() - 5.0),
-            4.5,
-            Color32::from_rgb(80, 220, 120),
-        );
+        let tri = vec![
+            Pos2::new(ph_x - 5.0, ruler_rect.bottom() - 9.0),
+            Pos2::new(ph_x + 5.0, ruler_rect.bottom() - 9.0),
+            Pos2::new(ph_x, ruler_rect.bottom() - 1.0),
+        ];
+        painter.add(egui::Shape::convex_polygon(
+            tri,
+            Color32::from_rgb(46, 184, 92),
+            Stroke::NONE,
+        ));
     }
 }
 
-/// Renders one `WaveTrack` lane (left control panel + right waveform/spectrogram canvas).
+/// Renders one `WaveTrack` lane (fixed-width vertical control panel + aligned waveform/spectrogram canvas).
 #[allow(clippy::too_many_arguments)]
 pub fn draw_track_lane(
     ui: &mut egui::Ui,
@@ -128,96 +172,145 @@ pub fn draw_track_lane(
     drag_anchor: &mut Option<f64>,
     spec_cache: &mut HashMap<(usize, usize, u64, u64), TextureHandle>,
     panel_width: f32,
+    light_theme: bool,
     events: &mut TimelineEvents,
 ) {
     let lane_height = if track.num_channels >= 2 {
-        150.0
+        156.0
     } else {
-        112.0
+        126.0
     };
+    let (panel_bg, panel_border, meta_col, btn_idle, canvas_bg) = if light_theme {
+        (
+            Color32::from_rgb(230, 233, 240),
+            Color32::from_rgb(178, 184, 196),
+            Color32::from_rgb(80, 86, 100),
+            Color32::from_rgb(212, 216, 226),
+            Color32::from_rgb(244, 246, 250),
+        )
+    } else {
+        (
+            Color32::from_rgb(42, 46, 56),
+            Color32::from_rgb(66, 72, 86),
+            Color32::from_rgb(165, 175, 190),
+            Color32::from_rgb(58, 63, 76),
+            Color32::from_rgb(24, 27, 34),
+        )
+    };
+
     ui.horizontal(|ui| {
-        // Left Track Control Panel
-        egui::Frame::none()
-            .fill(Color32::from_rgb(38, 41, 49))
-            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(58, 62, 74)))
-            .inner_margin(egui::Margin::same(6.0))
-            .show(ui, |ui| {
-                ui.set_width(panel_width - 14.0);
-                ui.set_min_height(lane_height - 14.0);
+        ui.spacing_mut().item_spacing.x = 0.0;
 
-                ui.horizontal(|ui| {
-                    ui.strong(&track.name);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("X").on_hover_text("Remove track").clicked() {
-                            events.remove_track = Some(track_idx);
-                        }
+        // Left Track Control Panel — strictly fixed `panel_width` with explicit VERTICAL layout!
+        ui.allocate_ui_with_layout(
+            Vec2::new(panel_width, lane_height),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                egui::Frame::none()
+                    .fill(panel_bg)
+                    .stroke(Stroke::new(1.0_f32, panel_border))
+                    .inner_margin(egui::Margin::same(7.0))
+                    .show(ui, |ui| {
+                        ui.set_width(panel_width - 16.0);
+                        ui.set_height(lane_height - 16.0);
+
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+
+                            ui.horizontal(|ui| {
+                                ui.strong(&track.name);
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui
+                                            .small_button("X")
+                                            .on_hover_text("Remove track")
+                                            .clicked()
+                                        {
+                                            events.remove_track = Some(track_idx);
+                                        }
+                                    },
+                                );
+                            });
+
+                            let ch_label = if track.num_channels >= 2 {
+                                "Stereo"
+                            } else {
+                                "Mono"
+                            };
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{ch_label}, {} Hz · {:.2}s",
+                                    track.sample_rate as u32,
+                                    track.total_duration()
+                                ))
+                                .size(10.5)
+                                .color(meta_col),
+                            );
+
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                let mute_btn = egui::Button::new("Mute").fill(if track.muted {
+                                    Color32::from_rgb(205, 70, 70)
+                                } else {
+                                    btn_idle
+                                });
+                                if ui.add(mute_btn).clicked() {
+                                    track.muted = !track.muted;
+                                    events.mix_dirty = true;
+                                }
+                                let solo_btn = egui::Button::new("Solo").fill(if track.solo {
+                                    Color32::from_rgb(65, 145, 225)
+                                } else {
+                                    btn_idle
+                                });
+                                if ui.add(solo_btn).clicked() {
+                                    track.solo = !track.solo;
+                                    events.mix_dirty = true;
+                                }
+                                let mode_label = match view_mode {
+                                    TrackViewMode::Waveform => "Wave",
+                                    TrackViewMode::Spectrogram => "Spec",
+                                };
+                                if ui
+                                    .add(egui::Button::new(mode_label).fill(btn_idle))
+                                    .on_hover_text("Toggle Waveform / Spectrogram")
+                                    .clicked()
+                                {
+                                    *view_mode = match view_mode {
+                                        TrackViewMode::Waveform => TrackViewMode::Spectrogram,
+                                        TrackViewMode::Spectrogram => TrackViewMode::Waveform,
+                                    };
+                                }
+                            });
+
+                            ui.spacing_mut().slider_width = panel_width - 96.0;
+                            if ui
+                                .add(
+                                    egui::Slider::new(&mut track.gain, 0.0..=2.0)
+                                        .fixed_decimals(2)
+                                        .text("Gain"),
+                                )
+                                .changed()
+                            {
+                                events.mix_dirty = true;
+                            }
+                            if ui
+                                .add(
+                                    egui::Slider::new(&mut track.pan, -1.0..=1.0)
+                                        .fixed_decimals(2)
+                                        .text("Pan"),
+                                )
+                                .changed()
+                            {
+                                events.mix_dirty = true;
+                            }
+                        });
                     });
-                });
-                let ch_label = if track.num_channels >= 2 {
-                    "Stereo"
-                } else {
-                    "Mono"
-                };
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{ch_label}, {} Hz, {:.2}s",
-                        track.sample_rate as u32,
-                        track.total_duration()
-                    ))
-                    .size(10.5)
-                    .color(Color32::from_rgb(165, 175, 190)),
-                );
+            },
+        );
 
-                ui.horizontal(|ui| {
-                    let mute_btn = egui::Button::new("Mute").fill(if track.muted {
-                        Color32::from_rgb(190, 65, 65)
-                    } else {
-                        Color32::from_rgb(55, 60, 72)
-                    });
-                    if ui.add(mute_btn).clicked() {
-                        track.muted = !track.muted;
-                        events.mix_dirty = true;
-                    }
-                    let solo_btn = egui::Button::new("Solo").fill(if track.solo {
-                        Color32::from_rgb(60, 140, 210)
-                    } else {
-                        Color32::from_rgb(55, 60, 72)
-                    });
-                    if ui.add(solo_btn).clicked() {
-                        track.solo = !track.solo;
-                        events.mix_dirty = true;
-                    }
-                    let mode_label = match view_mode {
-                        TrackViewMode::Waveform => "Wave",
-                        TrackViewMode::Spectrogram => "Spec",
-                    };
-                    if ui
-                        .small_button(mode_label)
-                        .on_hover_text("Toggle Waveform / Spectrogram")
-                        .clicked()
-                    {
-                        *view_mode = match view_mode {
-                            TrackViewMode::Waveform => TrackViewMode::Spectrogram,
-                            TrackViewMode::Spectrogram => TrackViewMode::Waveform,
-                        };
-                    }
-                });
-
-                if ui
-                    .add(egui::Slider::new(&mut track.gain, 0.0..=2.0).text("Gain"))
-                    .changed()
-                {
-                    events.mix_dirty = true;
-                }
-                if ui
-                    .add(egui::Slider::new(&mut track.pan, -1.0..=1.0).text("Pan"))
-                    .changed()
-                {
-                    events.mix_dirty = true;
-                }
-            });
-
-        // Right Waveform / Spectrogram Canvas
+        // Right Waveform / Spectrogram Canvas — starts at EXACTLY `panel_width`, matching the ruler!
         let canvas_w = ui.available_width().max(120.0);
         let (rect, resp) =
             ui.allocate_exact_size(Vec2::new(canvas_w, lane_height), Sense::click_and_drag());
@@ -248,7 +341,7 @@ pub fn draw_track_lane(
         }
 
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 2.0, Color32::from_rgb(22, 24, 30));
+        painter.rect_filled(rect, 0.0, canvas_bg);
 
         let flat = track.render_flat();
         let ch_count = flat.len().max(1);
@@ -263,13 +356,18 @@ pub fn draw_track_lane(
             match *view_mode {
                 TrackViewMode::Waveform => {
                     let mid_y = ch_rect.center().y;
-                    let half_h = ch_rect.height() * 0.45;
+                    let half_h = ch_rect.height() * 0.44;
+                    let axis_col = if light_theme {
+                        Color32::from_rgb(195, 200, 212)
+                    } else {
+                        Color32::from_rgb(55, 62, 78)
+                    };
                     painter.line_segment(
                         [
                             Pos2::new(ch_rect.left(), mid_y),
                             Pos2::new(ch_rect.right(), mid_y),
                         ],
-                        Stroke::new(0.8_f32, Color32::from_rgb(55, 62, 78)),
+                        Stroke::new(0.8_f32, axis_col),
                     );
 
                     let w = (ch_rect.width().round() as usize).clamp(1, 2048);
@@ -281,14 +379,14 @@ pub fn draw_track_lane(
                         w,
                     );
                     let peak_col = if track.muted {
-                        Color32::from_rgb(95, 102, 118)
+                        Color32::from_rgb(145, 150, 162)
                     } else {
-                        Color32::from_rgb(76, 138, 240)
+                        Color32::from_rgb(58, 108, 214)
                     };
                     let rms_col = if track.muted {
-                        Color32::from_rgb(125, 132, 148)
+                        Color32::from_rgb(172, 178, 190)
                     } else {
-                        Color32::from_rgb(138, 192, 255)
+                        Color32::from_rgb(112, 168, 255)
                     };
 
                     for (x, col) in cols.iter().enumerate() {
@@ -299,7 +397,7 @@ pub fn draw_track_lane(
                         let y_top = mid_y - col.max.clamp(-1.0, 1.0) * half_h;
                         let y_bot = mid_y - col.min.clamp(-1.0, 1.0) * half_h;
                         let stroke_color = if col.clipped {
-                            Color32::from_rgb(245, 70, 70)
+                            Color32::from_rgb(235, 55, 55)
                         } else {
                             peak_col
                         };
@@ -350,6 +448,16 @@ pub fn draw_track_lane(
                     );
                 }
             }
+
+            if ch_idx + 1 < ch_count {
+                painter.line_segment(
+                    [
+                        Pos2::new(ch_rect.left(), ch_rect.bottom()),
+                        Pos2::new(ch_rect.right(), ch_rect.bottom()),
+                    ],
+                    Stroke::new(1.0_f32, panel_border),
+                );
+            }
         }
 
         // Selection highlight overlay
@@ -362,73 +470,95 @@ pub fn draw_track_lane(
                 painter.rect_filled(
                     Rect::from_min_max(Pos2::new(x0, rect.top()), Pos2::new(x1, rect.bottom())),
                     0.0,
-                    Color32::from_rgba_unmultiplied(110, 180, 255, 55),
+                    Color32::from_rgba_unmultiplied(80, 145, 240, 58),
                 );
             }
         }
 
-        // Live playhead cursor
+        // Live playhead cursor (exact same x as ruler!)
         let ph_x = rect.left() + zoom.time_to_position(playhead, 0) as f32;
         if ph_x >= rect.left() && ph_x <= rect.right() {
             painter.line_segment(
                 [Pos2::new(ph_x, rect.top()), Pos2::new(ph_x, rect.bottom())],
-                Stroke::new(1.5_f32, Color32::from_rgb(80, 230, 120)),
+                Stroke::new(1.5_f32, Color32::from_rgb(46, 184, 92)),
             );
         }
 
-        painter.rect_stroke(
-            rect,
-            2.0,
-            Stroke::new(1.0_f32, Color32::from_rgb(58, 62, 74)),
-        );
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, panel_border));
     });
 }
 
-/// Renders the project label track lane below audio tracks.
-pub fn draw_label_track(ui: &mut egui::Ui, labels: &LabelTrack, zoom: &ZoomInfo, panel_width: f32) {
+/// Renders the project label track lane aligned with `panel_width`.
+pub fn draw_label_track(
+    ui: &mut egui::Ui,
+    labels: &LabelTrack,
+    zoom: &ZoomInfo,
+    panel_width: f32,
+    light_theme: bool,
+) {
     if labels.labels.is_empty() {
         return;
     }
+    let (panel_bg, panel_border, canvas_bg) = if light_theme {
+        (
+            Color32::from_rgb(230, 233, 240),
+            Color32::from_rgb(178, 184, 196),
+            Color32::from_rgb(240, 242, 247),
+        )
+    } else {
+        (
+            Color32::from_rgb(35, 38, 46),
+            Color32::from_rgb(58, 62, 74),
+            Color32::from_rgb(26, 28, 35),
+        )
+    };
     ui.horizontal(|ui| {
-        egui::Frame::none()
-            .fill(Color32::from_rgb(35, 38, 46))
-            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(58, 62, 74)))
-            .inner_margin(egui::Margin::same(6.0))
-            .show(ui, |ui| {
-                ui.set_width(panel_width - 14.0);
-                ui.set_min_height(30.0);
-                ui.label(
-                    egui::RichText::new(format!("{} ({})", labels.name, labels.labels.len()))
-                        .size(11.0),
-                );
-            });
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.allocate_ui_with_layout(
+            Vec2::new(panel_width, 40.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                egui::Frame::none()
+                    .fill(panel_bg)
+                    .stroke(Stroke::new(1.0_f32, panel_border))
+                    .inner_margin(egui::Margin::same(6.0))
+                    .show(ui, |ui| {
+                        ui.set_width(panel_width - 14.0);
+                        ui.set_height(26.0);
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} ({})",
+                                labels.name,
+                                labels.labels.len()
+                            ))
+                            .size(11.0),
+                        );
+                    });
+            },
+        );
 
         let w = ui.available_width().max(120.0);
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 42.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 2.0, Color32::from_rgb(26, 28, 35));
+        painter.rect_filled(rect, 0.0, canvas_bg);
         for lbl in &labels.labels {
             let x0 = (rect.left() + zoom.time_to_position(lbl.t0, 0) as f32)
                 .clamp(rect.left(), rect.right());
             let x1 = (rect.left() + zoom.time_to_position(lbl.t1, 0) as f32)
                 .clamp(x0 + 6.0, rect.right());
             let tag_rect = Rect::from_min_max(
-                Pos2::new(x0, rect.top() + 8.0),
-                Pos2::new(x1.max(x0 + 64.0).min(rect.right()), rect.bottom() - 8.0),
+                Pos2::new(x0, rect.top() + 7.0),
+                Pos2::new(x1.max(x0 + 64.0).min(rect.right()), rect.bottom() - 7.0),
             );
-            painter.rect_filled(tag_rect, 3.0, Color32::from_rgb(68, 92, 140));
+            painter.rect_filled(tag_rect, 3.0, Color32::from_rgb(68, 102, 175));
             painter.text(
-                Pos2::new(tag_rect.left() + 4.0, tag_rect.center().y),
+                Pos2::new(tag_rect.left() + 5.0, tag_rect.center().y),
                 egui::Align2::LEFT_CENTER,
                 &lbl.title,
                 egui::FontId::proportional(11.0),
                 Color32::WHITE,
             );
         }
-        painter.rect_stroke(
-            rect,
-            2.0,
-            Stroke::new(1.0_f32, Color32::from_rgb(58, 62, 74)),
-        );
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, panel_border));
     });
 }
