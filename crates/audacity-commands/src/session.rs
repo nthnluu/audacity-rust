@@ -36,6 +36,11 @@ pub enum Command {
     NewStereoTrack {
         name: Option<String>,
     },
+    AddRecordedTrack {
+        name: Option<String>,
+        sample_rate: f64,
+        channels: Vec<Vec<f32>>,
+    },
     RemoveTracks,
     RemoveTrack {
         index: usize,
@@ -272,6 +277,25 @@ impl ProjectSession {
                     .push(WaveTrack::new(n.clone(), self.sample_rate, 2));
                 self.push_undo("New Stereo Track");
                 Ok(format!("Created stereo track '{n}'"))
+            }
+            Command::AddRecordedTrack {
+                name,
+                sample_rate,
+                channels,
+            } => {
+                let n = name.unwrap_or_else(|| format!("Recorded {}", self.tracks.len() + 1));
+                let frames = channels.first().map_or(0, Vec::len);
+                let dur = (frames as f64) / sample_rate.max(1.0);
+                if self.tracks.is_empty() {
+                    self.sample_rate = sample_rate;
+                }
+                self.tracks
+                    .push(WaveTrack::from_channels(n.clone(), sample_rate, channels));
+                self.push_undo("Record Audio");
+                Ok(format!(
+                    "Recorded '{n}' ({dur:.2}s @ {} Hz)",
+                    sample_rate as u32
+                ))
             }
             Command::RemoveTracks => {
                 self.tracks.clear();

@@ -5,10 +5,12 @@
 
 pub mod meter;
 pub mod player;
+pub mod recorder;
 pub mod wav;
 
 pub use meter::{measure_peak_rms, MeterReading};
 pub use player::AudioPlayer;
+pub use recorder::AudioRecorder;
 pub use wav::{encode_wav, export_wav_file, import_audio_file, WavFormat};
 
 #[cfg(test)]

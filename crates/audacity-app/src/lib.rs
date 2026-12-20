@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use audacity_commands::{Command, ProjectSession};
 use audacity_effects::{CompressorParams, NoiseKind, ReverbParams, Waveform};
 use audacity_geometry::ZoomInfo;
-use audacity_io::{measure_peak_rms, AudioPlayer, MeterReading, WavFormat};
+use audacity_io::{measure_peak_rms, AudioPlayer, AudioRecorder, MeterReading, WavFormat};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, TextureHandle, Vec2};
 
 use crate::dialogs::{show_active_dialog, ActiveDialog, DialogOutcome};
@@ -37,6 +37,7 @@ pub enum EditTool {
 pub struct AudacityApp {
     pub session: ProjectSession,
     pub player: AudioPlayer,
+    pub recorder: AudioRecorder,
     pub zoom: ZoomInfo,
     pub view_modes: Vec<TrackViewMode>,
     pub active_tool: EditTool,
@@ -67,6 +68,7 @@ impl AudacityApp {
         Self {
             session: ProjectSession::new(44_100.0),
             player: AudioPlayer::new(),
+            recorder: AudioRecorder::new(),
             zoom: ZoomInfo::new(0.0, 220.0),
             view_modes: Vec::new(),
             active_tool: EditTool::Selection,
@@ -713,7 +715,7 @@ impl AudacityApp {
                 }
             }
 
-            // Stop
+            // Stop (stops playback OR finishes active microphone recording!)
             if Self::transport_icon_button(ui, btn_sz, false, light, "Stop", |p, r| {
                 p.rect_filled(
                     Rect::from_center_size(r.center(), Vec2::splat(12.0)),
@@ -722,7 +724,20 @@ impl AudacityApp {
                 );
             }) {
                 self.player.stop();
-                self.status_message = "Stopped.".into();
+                if self.recorder.is_recording() {
+                    if let Some((channels, sr)) = self.recorder.stop() {
+                        self.dispatch(Command::AddRecordedTrack {
+                            name: None,
+                            sample_rate: sr,
+                            channels,
+                        });
+                        self.zoom_fit(ctx.screen_rect().width());
+                    } else {
+                        self.status_message = "Stopped (no audio captured).".into();
+                    }
+                } else {
+                    self.status_message = "Stopped.".into();
+                }
             }
 
             // Skip to Start
@@ -762,18 +777,45 @@ impl AudacityApp {
                 self.player.seek_seconds(end);
             }
 
-            // Record (Stage 1 live recording placeholder clearly marked)
+            // Record (live cpal hardware input recording)
+            let is_rec = self.recorder.is_recording();
             if Self::transport_icon_button(
                 ui,
                 btn_sz,
-                false,
+                is_rec,
                 light,
-                "Record (Live cpal input planned in Stage 1)",
+                if is_rec {
+                    "Stop Recording"
+                } else {
+                    "Record from Microphone / Audio Input"
+                },
                 |p, r| {
                     p.circle_filled(r.center(), 6.5, Color32::from_rgb(205, 48, 48));
                 },
             ) {
-                self.status_message = "Live microphone recording is scheduled in Stage 1.".into();
+                if is_rec {
+                    if let Some((channels, sr)) = self.recorder.stop() {
+                        self.dispatch(Command::AddRecordedTrack {
+                            name: None,
+                            sample_rate: sr,
+                            channels,
+                        });
+                        self.zoom_fit(ctx.screen_rect().width());
+                    } else {
+                        self.status_message = "Stopped (no audio captured).".into();
+                    }
+                } else {
+                    self.player.stop();
+                    match self.recorder.start() {
+                        Ok(sr) => {
+                            self.status_message =
+                                format!("Recording live audio @ {} Hz...", sr as u32);
+                        }
+                        Err(err) => {
+                            self.status_message = format!("Recording error: {err}");
+                        }
+                    }
+                }
             }
 
             // Loop toggle
@@ -842,9 +884,14 @@ impl AudacityApp {
                 self.zoom_fit(ctx.screen_rect().width());
             }
 
-            // Right-aligned calibrated -54..0 dB stereo VU meter
+            // Right-aligned calibrated -54..0 dB stereo VU meter (live mic input when recording!)
+            let (m_l, m_r) = if self.recorder.is_recording() {
+                self.recorder.live_meters()
+            } else {
+                (self.meter_left, self.meter_right)
+            };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                Self::draw_calibrated_vu_meter(ui, self.meter_left, self.meter_right, light);
+                Self::draw_calibrated_vu_meter(ui, m_l, m_r, light);
             });
         });
     }
@@ -1054,7 +1101,11 @@ impl AudacityApp {
             }
         }
 
-        if self.player.is_playing() {
+        if self.player.is_playing() || self.recorder.is_recording() {
+            if self.recorder.is_recording() {
+                self.status_message =
+                    format!("Recording... {:.2}s", self.recorder.recorded_seconds());
+            }
             ctx.request_repaint();
         }
     }
