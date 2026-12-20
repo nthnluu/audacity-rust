@@ -183,7 +183,7 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                 sess.send("RemoveTracks:")
 
             # Scenario 1: Tone + FadeIn + FadeOut + Amplify + Invert + 2-Way .aup3 Interop
-            if suite_filter in ("all", "audacity-project", "audacity-commands", "audacity-tracks"):
+            if suite_filter in ("all", "audacity-project", "audacity-commands", "audacity-tracks", "audacity-app"):
                 clear_project()
                 real_aup3 = tmp / "s1_real.aup3"
                 rust_aup3 = tmp / "s1_rust.aup3"
@@ -511,8 +511,81 @@ def run_suite(rust_bin: Path, suite_filter: str = "all") -> tuple[bool, list[dic
                     cmp_fx["passed"] = cmp_fx["passed"] and cmp_fx.get("snr_db", 0.0) >= min_snr
                     results.append(cmp_fx)
 
+            # Scenario 5: Real 2-Way Codec Interop (WAV Float32, WAV PCM16, Big-Endian AIFF) vs Real Audacity 3.7.9!
+            if suite_filter in ("all", "audacity-io", "audacity-app"):
+                # 5a. Real Audacity Export2 WAV -> compare Real Audacity Import2 vs Rust ImportAudio (bit-exact!)
+                clear_project()
+                real_wav = tmp / "io_real_export.wav"
+                real_reimp_aup3 = tmp / "io_real_reimported.aup3"
+                rust_imp_aup3 = tmp / "io_rust_imported.aup3"
+                for c in [
+                    "NewMonoTrack:",
+                    "SelectTime: Start=0 End=0.15",
+                    "Tone: Frequency=440 Amplitude=0.5 Waveform=Sine",
+                    "SelectAll:",
+                    f'Export2: Filename="{real_wav}" NumChannels=1',
+                ]:
+                    r = sess.send(c)
+                    if "BatchCommand finished: OK" not in r:
+                        raise RuntimeError(f"Real Audacity failed on `{c}`: {r}")
+                clear_project()
+                for c in [
+                    f'Import2: Filename="{real_wav}"',
+                    f'SaveProject2: Filename="{real_reimp_aup3}"',
+                ]:
+                    r = sess.send(c)
+                    if "BatchCommand finished: OK" not in r:
+                        raise RuntimeError(f"Real Audacity failed on `{c}`: {r}")
+                run_rust_macro(rust_bin, f'ImportAudio: Filename="{real_wav}"\n', save_aup3=rust_imp_aup3)
+                real_reimp = read_aup3_channels(real_reimp_aup3)[0]
+                rust_imp = read_aup3_channels(rust_imp_aup3)[0]
+                cmp_r2u = compare_f32_arrays(real_reimp, rust_imp)
+                cmp_r2u["case"] = "io_real_export_wav_to_rust_import"
+                cmp_r2u["passed"] = cmp_r2u["passed"] and cmp_r2u.get("max_abs_err", 1.0) == 0.0
+                results.append(cmp_r2u)
+
+                # 5b. Rust ExportWav (Float32 & PCM16) + ExportAiff -> Real Audacity Import2
+                rust_src_aup3 = tmp / "io_rust_src.aup3"
+                rust_wav_f32 = tmp / "io_rust_f32.wav"
+                rust_wav_i16 = tmp / "io_rust_i16.wav"
+                rust_aiff = tmp / "io_rust.aiff"
+                run_rust_macro(
+                    rust_bin,
+                    "NewMonoTrack:\n"
+                    'Tone: Frequency=330 Amplitude=0.5 Waveform="Sine" Duration=0.15\n'
+                    f'ExportWav: Filename="{rust_wav_f32}" Format="Float32"\n'
+                    f'ExportWav: Filename="{rust_wav_i16}" Format="Pcm16"\n'
+                    f'ExportAiff: Filename="{rust_aiff}"\n',
+                    save_aup3=rust_src_aup3,
+                )
+                rust_ref = read_aup3_channels(rust_src_aup3)[0]
+
+                for case_name, fpath, min_snr, exact in [
+                    ("io_rust_export_wav_f32_to_real_import", rust_wav_f32, 180.0, True),
+                    ("io_rust_export_wav_pcm16_to_real_import", rust_wav_i16, 88.0, False),
+                    ("io_rust_export_aiff_to_real_import", rust_aiff, 88.0, False),
+                ]:
+                    clear_project()
+                    imp_aup3 = tmp / f"{case_name}.aup3"
+                    for c in [
+                        f'Import2: Filename="{fpath}"',
+                        f'SaveProject2: Filename="{imp_aup3}"',
+                    ]:
+                        r = sess.send(c)
+                        if "BatchCommand finished: OK" not in r:
+                            raise RuntimeError(f"Real Audacity failed on `{c}`: {r}")
+                    real_ch0 = read_aup3_channels(imp_aup3)[0]
+                    cmp_io = compare_f32_arrays(rust_ref, real_ch0)
+                    cmp_io["case"] = case_name
+                    cmp_io["passed"] = (
+                        cmp_io["passed"]
+                        and cmp_io.get("snr_db", 0.0) >= min_snr
+                        and ((not exact) or cmp_io.get("max_abs_err", 1.0) == 0.0)
+                    )
+                    results.append(cmp_io)
+
         # Scenario 1b (fresh clean session): verify Real Audacity 3.7.9 opens Audacity-RS .aup3 cleanly!
-        if suite_filter in ("all", "audacity-project", "audacity-commands", "audacity-tracks"):
+        if suite_filter in ("all", "audacity-project", "audacity-commands", "audacity-tracks", "audacity-app"):
             rust_aup3 = tmp / "s1_rust.aup3"
             roundtrip_aup3 = tmp / "s1_roundtrip.aup3"
             with RealAudacitySession(timeout_sec=25.0) as sess2:

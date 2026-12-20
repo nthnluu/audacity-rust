@@ -37,6 +37,13 @@ def public_cases() -> list[dict[str, Any]]:
             "tolerance": "f64_tight",
             "args": {"power": [0.0, 1e-10, 1e-6, 1e-3, 0.1, 1.0, 10.0], "gain_db": 20.0, "range_db": 80.0},
         },
+        {
+            "id": "pub_spec_stft_tile",
+            "op": "spectrogram_stft_tile",
+            "edge_tag": "stft_tile",
+            "tolerance": "f32_strict",
+            "args": {"samples": sig, "sample_rate": 44100.0, "hpos": 0.0, "zoom": 1000.0, "width": 16, "height": 16, "fft_size": 256},
+        },
     ]
 
 

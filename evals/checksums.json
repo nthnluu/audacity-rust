@@ -1,6 +1,6 @@
 {
   "evals/gate.py": "fefc71f7d0793c5c88c1849d1d114318d11630e1d50b997ff949e9d22c714ccf",
-  "evals/real_audacity_suite.py": "0dddf72bf79395885d03e75707b0372fe102cb444a94828ced529b571772ed5c",
+  "evals/real_audacity_suite.py": "e942f9433f21f891dc72d282904081abb15e29db05fd008db80aa5afce4f4b86",
   "evals/suites/audacity_commands.py": "c089f35fad28e8fdc487e8ad320dd7027582b7d0d5012eb18689f915c80d2fa2",
   "evals/suites/audacity_effects.py": "888483b53f2ff73e55352d611c17c0888fe972cfebdabcc9ffff4820bfed88f8",
   "evals/suites/audacity_fft.py": "dea4a9f596faf85a1cd30b4317fc787ca958f34ca268e0a9e52571c484b9bd2c",
@@ -9,7 +9,7 @@
   "evals/suites/audacity_io.py": "baaf6d1292f7e9e4bce883a259b5d0b99926fc1edf852c5f4bd1d435df7ae6a9",
   "evals/suites/audacity_math.py": "4bd938b65699e50c1dd8e0c3ac46c8ea41c2918fa85feb4a74749d19c9ec2645",
   "evals/suites/audacity_mixer.py": "a4c12555906b87976923efd849d079408fac1dafca35265bce6156d98ce74ae7",
-  "evals/suites/audacity_paint.py": "87e2af7bc055583b3576786596166ee8e3f357e37bc788e7e810053890905cb7",
+  "evals/suites/audacity_paint.py": "8effd4c4eab0cd6409a33839408439cc7a55166787807c509e88b3e413378538",
   "evals/suites/audacity_project.py": "f0d43d063323a57449ab8bdc6099e91736abd765d45bebb3fa79b60f2c092c1d",
   "evals/suites/audacity_tracks.py": "0bf675f01402d838e3de0113ea1147fba221aa20703339e950eabf249c7f2f82",
   "plan/tolerances.json": "eb66782ead3e7a7a835ba08404ccab7420dc50a12cf9a1b43bb8db2c1c197207"

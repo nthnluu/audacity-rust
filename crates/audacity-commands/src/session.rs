@@ -16,7 +16,7 @@ use audacity_effects::{
 };
 use audacity_formats::Tags;
 use audacity_geometry::SelectedRegion;
-use audacity_io::{export_wav_file, import_audio_file, WavFormat};
+use audacity_io::{export_aiff_file, export_wav_file, import_audio_file, WavFormat};
 use audacity_mixer::{mix_and_render, mix_tracks_stereo};
 use audacity_project::UndoManager;
 use audacity_tracks::{Label, LabelTrack, WaveClip, WaveTrack};
@@ -313,6 +313,9 @@ pub enum Command {
     ExportWav {
         path: PathBuf,
         format: WavFormat,
+    },
+    ExportAiff {
+        path: PathBuf,
     },
     SaveAup3 {
         path: PathBuf,
@@ -1672,6 +1675,12 @@ impl ProjectSession {
                     .map_err(|e| format!("export WAV failed: {e}"))?;
                 Ok(format!("Exported WAV to {}", path.display()))
             }
+            Command::ExportAiff { path } => {
+                let (l, r) = self.mix_stereo();
+                export_aiff_file(&path, &[l, r], self.sample_rate.round() as u32)
+                    .map_err(|e| format!("export AIFF failed: {e}"))?;
+                Ok(format!("Exported AIFF to {}", path.display()))
+            }
             Command::SaveAup3 { path } => {
                 save_session_aup3(
                     &path,
@@ -1946,6 +1955,9 @@ impl ProjectSession {
                     "Int24" | "Pcm24" => WavFormat::Pcm24,
                     _ => WavFormat::Float32,
                 },
+            },
+            "ExportAiff" => Command::ExportAiff {
+                path: PathBuf::from(parsed.get_str("Filename", "out.aiff")),
             },
             "SaveProject2" | "SaveAup3" => Command::SaveAup3 {
                 path: PathBuf::from(parsed.get_str("Filename", "project.aup3")),

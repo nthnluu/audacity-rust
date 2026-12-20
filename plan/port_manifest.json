@@ -1,6 +1,6 @@
 {
   "reference_tag": "Audacity-3.7.9",
-  "generated_at": "2026-12-20T19:04:35.406017+00:00",
+  "generated_at": "2026-12-20T19:10:51.535692+00:00",
   "excluded_scopes": [
     "Audacity Cloud / audio.com sync (lib-cloud-audiocom, lib-network-manager)",
     "Third-party external plugin binaries (Apple AudioUnits, Xfer VSTs, etc.)",
@@ -8,8 +8,8 @@
   ],
   "summary": {
     "total_items": 143,
-    "verified_items": 36,
-    "needs_real_oracle_items": 49,
+    "verified_items": 38,
+    "needs_real_oracle_items": 47,
     "pending_items": 58
   },
   "items": [
@@ -209,7 +209,7 @@
       "upstream_path": "reference/audacity/libraries/lib-import-export",
       "upstream_loc": 3796,
       "rust_target": "crates/audacity-io",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "lib:lib-ipc",
@@ -587,7 +587,7 @@
       "upstream_path": "reference/audacity/libraries/lib-wave-track-paint",
       "upstream_loc": 2531,
       "rust_target": "crates/audacity-paint",
-      "status": "needs_real_oracle"
+      "status": "verified"
     },
     {
       "id": "lib:lib-wave-track-settings",

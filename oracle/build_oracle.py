@@ -291,6 +291,10 @@ def build_audacity_effects() -> Path:
 def build_audacity_paint() -> Path:
     BUILD.mkdir(parents=True, exist_ok=True)
     out = BUILD / "oracle_audacity_paint"
+    lib_fft = REF / "libraries" / "lib-fft"
+    lib_math = REF / "libraries" / "lib-math"
+    lib_util = REF / "libraries" / "lib-utility"
+    lib_paint = REF / "libraries" / "lib-wave-track-paint"
     cmd = [
         "clang++",
         *detect_macos_sdk_flags(),
@@ -298,12 +302,26 @@ def build_audacity_paint() -> Path:
         "-O2",
         "-ffp-contract=off",
         "-Wno-deprecated-declarations",
+        "-DFFT_API=",
+        "-DMATH_API=",
+        "-DUTILITY_API=",
+        "-DWAVE_TRACK_PAINT_API=",
+        f"-I{COMPAT}",
+        f"-I{lib_fft}",
+        f"-I{lib_math}",
+        f"-I{lib_util}",
+        f"-I{lib_paint}",
+        f"-I{lib_paint / 'waveform'}",
         f"-I{SHIMS}",
         str(SHIMS / "oracle_audacity_paint.cpp"),
+        str(lib_paint / "PixelSampleMapper.cpp"),
+        str(lib_paint / "waveform" / "WaveData.cpp"),
+        str(lib_fft / "RealFFTf.cpp"),
+        str(lib_fft / "FFT.cpp"),
         "-o",
         str(out),
     ]
-    print("Compiling C++ reference oracle for audacity-paint...")
+    print("Compiling C++ reference oracle for audacity-paint (upstream lib-wave-track-paint + lib-fft)...")
     proc = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
     if proc.returncode != 0:
         print(proc.stderr)

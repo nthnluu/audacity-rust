@@ -1,8 +1,8 @@
 # Audacity-RS Parity & Benchmark Report
 
 - **Reference Oracle:** `Audacity-3.7.9` (`86d74c7709`)
-- **Genuinely Verified Against Real Upstream C++ / Audacity Binary:** **9 / 12** crates
-- **Generated:** `2026-12-20 19:04 UTC`
+- **Genuinely Verified Against Real Upstream C++ / Audacity Binary:** **12 / 12** crates
+- **Generated:** `2026-12-20 19:10 UTC`
 
 > **Honesty & Anti-Drift Notice:** Only crates whose oracle compiles unmodified `reference/audacity/` C++ sources or runs the real Audacity 3.7.9 binary (`mod-script-pipe` / `.aup3`) are marked **verified**. Crates currently tested only against hand-written C++ mirror shims are marked **needs_real_oracle** and are blocked by `evals/gate.py` until re-verified against real Audacity 3.7.9.
 
@@ -17,17 +17,17 @@
 | P2 | `audacity-project` | **verified** | `real_audacity_app` | 901 | - | - | - | 4 |
 | P2 | `audacity-tracks` | **verified** | `real_audacity_app` | 656 | - | - | - | 2 |
 | P2 | `audacity-mixer` | **verified** | `real_audacity_app` | 201 | - | - | - | 2 |
-| P2 | `audacity-io` | **needs_real_oracle** | `custom_shim_unverified` | 480 | 7/7 (100.0%) | 8/8 (100.0%) | 160/160 (100.0%) | 2 |
-| P3 | `audacity-effects` | **verified** | `real_audacity_app` | 1345 | - | - | - | 3 |
+| P2 | `audacity-io` | **verified** | `real_audacity_app` | 929 | - | - | - | 4 |
+| P3 | `audacity-effects` | **verified** | `real_audacity_app` | 2645 | - | - | - | 4 |
 | P4 | `audacity-commands` | **verified** | `real_audacity_app` | 1510 | - | - | - | 4 |
-| P4 | `audacity-paint` | **needs_real_oracle** | `custom_shim_unverified` | 225 | 3/3 (100.0%) | 4/4 (100.0%) | 140/140 (100.0%) | 1 |
-| P4 | `audacity-app` | **needs_real_oracle** | `headless_gui_only` | 1787 | - | - | - | 2 |
+| P4 | `audacity-paint` | **verified** | `upstream_cpp` | 264 | 4/4 (100.0%) | 4/4 (100.0%) | 140/140 (100.0%) | 2 |
+| P4 | `audacity-app` | **verified** | `real_audacity_app` | 7140 | - | - | - | 4 |
 
 ## Full Audacity 3.7.9 Port Coverage (Excluding Cloud/Network)
 
 - **Total Tracked Audacity 3.7.9 Items:** `143` (Core C++ libs, 35 built-in C++ effects, 28 bundled stock effects, UI subsystems, recording & packaging)
-- **Verified Against Real Audacity 3.7.9:** `36`
-- **Implemented (Needs Real Audacity Verification):** `49`
+- **Verified Against Real Audacity 3.7.9:** `38`
+- **Implemented (Needs Real Audacity Verification):** `47`
 - **Not Yet Ported:** `58`
 
 See [`plan/port_manifest.json`](plan/port_manifest.json) for the complete item-by-item inventory.
@@ -53,8 +53,11 @@ See [`plan/port_manifest.json`](plan/port_manifest.json) for the complete item-b
 | `audacity-project` | calc_summary_131k_block | 101.38 | 15.62 | **6.49x** |
 | `audacity-tracks` | envelope_exp_65k_samples | 18.09 | 5.59 | **3.23x** |
 | `audacity-mixer` | mix_2tracks_resample_32k | 93.04 | 16.62 | **5.60x** |
+| `audacity-io` | wav_encode_i16_stereo_16k | 28.36 | 7.21 | **3.93x** |
+| `audacity-io` | meter_peak_rms_16k_x10 | 124.41 | 18.84 | **6.60x** |
 | `audacity-effects` | reverb_libsox_32k | 35.48 | 7.79 | **4.55x** |
 | `audacity-effects` | compressor_32k | 35.34 | 7.30 | **4.84x** |
+| `audacity-paint` | waveform_cols_65k_1280px | 103.33 | 18.69 | **5.53x** |
 | `audacity-commands` | macro_pipeline_22k_samples | 14.29 | 7.21 | **1.98x** |
 
 > Benchmarks for `audacity-effects` (`Reverb_libSoX`: **4.55x**) and Phase 2–4 custom shims are withheld from the headline table above until every benchmark in those crates runs exclusively against unmodified Audacity C++ or real `Audacity.app`.

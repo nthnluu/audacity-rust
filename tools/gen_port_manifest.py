@@ -50,6 +50,8 @@ VERIFIED_LIBS = {
     "lib-mixer": "crates/audacity-mixer",
     "lib-command-manager": "crates/audacity-commands",
     "lib-builtin-effects": "crates/audacity-effects",
+    "lib-import-export": "crates/audacity-io",
+    "lib-wave-track-paint": "crates/audacity-paint",
 }
 
 # Implemented in Rust but awaiting real Audacity 3.7.9 oracle verification
@@ -58,9 +60,7 @@ SHIM_LIBS = {
     "lib-xml": "crates/audacity-formats",
     "lib-tags": "crates/audacity-formats",
     "lib-label-track": "crates/audacity-tracks",
-    "lib-import-export": "crates/audacity-io",
     "lib-audio-io": "crates/audacity-io",
-    "lib-wave-track-paint": "crates/audacity-paint",
     "lib-dynamic-range-processor": "crates/audacity-effects",
 }
 

@@ -2860,4 +2860,54 @@ mod tests {
         assert_eq!(app2.session.tracks.len(), 1);
         assert_eq!(app2.session.tracks[0].render_flat(), expected_audio);
     }
+
+    #[test]
+    fn ui_shortcuts_effect_preview_and_verbatim_status_parity() {
+        let ctx = egui::Context::default();
+        let mut app = AudacityApp::new();
+        assert_eq!(app.status_message, "Stopped.");
+
+        app.dispatch(Command::NewMonoTrack {
+            name: Some("Audio 1".into()),
+        });
+        app.dispatch(Command::Tone {
+            waveform: Waveform::Sine,
+            frequency: 440.0,
+            amplitude: 0.5,
+            duration: 0.2,
+        });
+        let before_preview = app.session.tracks[0].render_flat();
+
+        // Non-destructive Effect Preview must NEVER mutate the underlying session audio
+        app.preview_effect(Command::Invert);
+        app.player.stop();
+        assert_eq!(app.session.tracks[0].render_flat(), before_preview);
+
+        // Repeat Last Effect tracks applied effects
+        app.dispatch(Command::Invert);
+        assert!(matches!(app.last_effect, Some(Command::Invert)));
+
+        // Keyboard shortcuts: F2 -> Envelope, F3 -> Draw, F6 -> Multi, L -> Looping, Cmd+, -> Preferences
+        for (key, mods) in [
+            (egui::Key::F2, egui::Modifiers::NONE),
+            (egui::Key::L, egui::Modifiers::NONE),
+            (egui::Key::Comma, egui::Modifiers::COMMAND),
+        ] {
+            let input = egui::RawInput {
+                modifiers: mods,
+                events: vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: mods,
+                }],
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |c| app.render_ui(c));
+        }
+        assert_eq!(app.active_tool, EditTool::Envelope);
+        assert!(app.looping);
+        assert!(app.preferences.open);
+    }
 }
