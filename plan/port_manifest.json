@@ -1,6 +1,6 @@
 {
   "reference_tag": "Audacity-3.7.9",
-  "generated_at": "2026-12-20T19:10:51.535692+00:00",
+  "generated_at": "2026-12-20T19:34:02.730996+00:00",
   "excluded_scopes": [
     "Audacity Cloud / audio.com sync (lib-cloud-audiocom, lib-network-manager)",
     "Third-party external plugin binaries (Apple AudioUnits, Xfer VSTs, etc.)",
@@ -8,9 +8,9 @@
   ],
   "summary": {
     "total_items": 143,
-    "verified_items": 38,
-    "needs_real_oracle_items": 47,
-    "pending_items": 58
+    "verified_items": 39,
+    "needs_real_oracle_items": 72,
+    "pending_items": 32
   },
   "items": [
     {
@@ -28,8 +28,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-audio-devices",
       "upstream_loc": 2636,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-io/src/playback.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-audio-graph",
@@ -163,8 +163,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-export-ui",
       "upstream_loc": 36,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-app/src/panels.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-fft",
@@ -181,8 +181,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-file-formats",
       "upstream_loc": 559,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-io",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-files",
@@ -280,8 +280,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-music-information-retrieval",
       "upstream_loc": 2926,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage4.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-note-track",
@@ -289,8 +289,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-note-track",
       "upstream_loc": 2684,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-tracks/src/note_track.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-numeric-formats",
@@ -316,8 +316,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-preference-pages",
       "upstream_loc": 489,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-app/src/panels.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-preferences",
@@ -325,8 +325,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-preferences",
       "upstream_loc": 1878,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-app/src/prefs_io.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-project",
@@ -370,8 +370,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-realtime-effects",
       "upstream_loc": 2180,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-commands/src/realtime.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-registries",
@@ -406,8 +406,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-snapping",
       "upstream_loc": 1406,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-app/src/lib.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-sqlite-helpers",
@@ -424,8 +424,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-stretching-sequence",
       "upstream_loc": 2380,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-tracks/src/lib.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-string-utils",
@@ -460,8 +460,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-theme",
       "upstream_loc": 8948,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-app/src/lib.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-theme-resources",
@@ -478,8 +478,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-time-and-pitch",
       "upstream_loc": 3263,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-time-frequency-selection",
@@ -496,8 +496,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-time-track",
       "upstream_loc": 501,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-tracks/src/time_track.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-track",
@@ -577,8 +577,8 @@
       "stage": 1,
       "upstream_path": "reference/audacity/libraries/lib-wave-track-fft",
       "upstream_loc": 128,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-app/src/timeline.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "lib:lib-wave-track-paint",
@@ -766,8 +766,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/LegacyCompressorBase.cpp",
       "upstream_loc": 374,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage4.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:LoudnessBase",
@@ -874,8 +874,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/SBSMSBase.cpp",
       "upstream_loc": 472,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage4.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:ScienFilterBase",
@@ -901,8 +901,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/SoundTouchBase.cpp",
       "upstream_loc": 433,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage3.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:StereoToMono",
@@ -919,8 +919,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/libraries/lib-builtin-effects/TimeScaleBase.cpp",
       "upstream_loc": 140,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage4.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "builtin_effect:ToneGenBase",
@@ -955,8 +955,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/ShelfFilter.ny",
       "upstream_loc": 34,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage4.rs",
+      "status": "verified"
     },
     {
       "id": "stock_effect:SpectralEditMulti",
@@ -964,8 +964,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/SpectralEditMulti.ny",
       "upstream_loc": 70,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage4.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:SpectralEditParametricEQ",
@@ -973,8 +973,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/SpectralEditParametricEQ.ny",
       "upstream_loc": 70,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage4.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:SpectralEditShelves",
@@ -982,8 +982,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/SpectralEditShelves.ny",
       "upstream_loc": 77,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage4.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:StudioFadeOut",
@@ -1036,8 +1036,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/crossfadetracks.ny",
       "upstream_loc": 85,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage4.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:delay",
@@ -1153,8 +1153,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/sample-data-export.ny",
       "upstream_loc": 510,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage4.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:sample-data-import",
@@ -1162,8 +1162,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/sample-data-import.ny",
       "upstream_loc": 107,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage4.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:spectral-delete",
@@ -1171,8 +1171,8 @@
       "stage": 2,
       "upstream_path": "reference/audacity/plug-ins/spectral-delete.ny",
       "upstream_loc": 136,
-      "rust_target": null,
-      "status": "pending"
+      "rust_target": "crates/audacity-effects/src/stage4.rs",
+      "status": "needs_real_oracle"
     },
     {
       "id": "stock_effect:tremolo",

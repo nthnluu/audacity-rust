@@ -130,13 +130,14 @@ pub fn butterworth_filter(
     let cw = w.cos();
     let sw = w.sin();
     // Audacity Nyquist highpass2/lowpass2/highpass4/lowpass4/highpass6/highpass8 Q tables
-    // (intentionally uses Nyquist's literal 4-digit 0.7071 constant for bit-exact parity)
+    // from `nyquist/dspprims.lsp` (4/6/8-pole Qs are pre-warped via `0.5 / asinh(0.5 / Q_butter)`
+    // to compensate for Nyquist's `alpha = sin(w) * sinh(0.5 / Q)` formula; 2-pole uses literal 0.7071).
     #[allow(clippy::approx_constant)]
     let qs: &[f64] = match order {
         1 | 2 => &[0.7071],
-        3 | 4 => &[0.5412, 1.3066],
-        5 | 6 => &[0.5176, 0.7071, 1.9319],
-        _ => &[0.5098, 0.6013, 0.8999, 2.5628],
+        3 | 4 => &[0.60492333, 1.33722126],
+        5 | 6 => &[0.58338080, 0.75932572, 1.95302407],
+        _ => &[0.57622191, 0.66045510, 0.94276399, 2.57900101],
     };
 
     let mut buf = samples.to_vec();

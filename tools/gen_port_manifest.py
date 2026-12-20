@@ -60,8 +60,22 @@ SHIM_LIBS = {
     "lib-xml": "crates/audacity-formats",
     "lib-tags": "crates/audacity-formats",
     "lib-label-track": "crates/audacity-tracks",
+    "lib-time-track": "crates/audacity-tracks/src/time_track.rs",
+    "lib-note-track": "crates/audacity-tracks/src/note_track.rs",
+    "lib-stretching-sequence": "crates/audacity-tracks/src/lib.rs",
+    "lib-realtime-effects": "crates/audacity-commands/src/realtime.rs",
+    "lib-music-information-retrieval": "crates/audacity-effects/src/stage4.rs",
+    "lib-preferences": "crates/audacity-app/src/prefs_io.rs",
+    "lib-preference-pages": "crates/audacity-app/src/panels.rs",
+    "lib-export-ui": "crates/audacity-app/src/panels.rs",
+    "lib-file-formats": "crates/audacity-io",
     "lib-audio-io": "crates/audacity-io",
+    "lib-audio-devices": "crates/audacity-io/src/playback.rs",
     "lib-dynamic-range-processor": "crates/audacity-effects",
+    "lib-time-and-pitch": "crates/audacity-effects/src/stage3.rs",
+    "lib-wave-track-fft": "crates/audacity-app/src/timeline.rs",
+    "lib-snapping": "crates/audacity-app/src/lib.rs",
+    "lib-theme": "crates/audacity-app/src/lib.rs",
 }
 
 VERIFIED_EFFECTS = {
@@ -102,6 +116,10 @@ SHIM_EFFECTS = {
     "ChangeTempoBase.cpp": "crates/audacity-effects/src/stage3.rs",
     "AutoDuckBase.cpp": "crates/audacity-effects/src/stage3.rs",
     "StereoToMono.cpp": "crates/audacity-commands/src/session.rs",
+    "LegacyCompressorBase.cpp": "crates/audacity-effects/src/stage4.rs",
+    "TimeScaleBase.cpp": "crates/audacity-effects/src/stage4.rs",
+    "SBSMSBase.cpp": "crates/audacity-effects/src/stage4.rs",
+    "SoundTouchBase.cpp": "crates/audacity-effects/src/stage3.rs",
 }
 
 VERIFIED_NY_EFFECTS = {
@@ -110,6 +128,7 @@ VERIFIED_NY_EFFECTS = {
     "notch.ny": "crates/audacity-effects/src/stage2.rs",
     "tremolo.ny": "crates/audacity-effects/src/stage2.rs",
     "StudioFadeOut.ny": "crates/audacity-effects/src/stage2.rs",
+    "ShelfFilter.ny": "crates/audacity-effects/src/stage4.rs",
 }
 
 SHIM_NY_EFFECTS = {
@@ -127,6 +146,13 @@ SHIM_NY_EFFECTS = {
     "label-sounds.ny": "crates/audacity-effects/src/stage3.rs",
     "rms.ny": "crates/audacity-effects/src/stage3.rs",
     "equalabel.ny": "crates/audacity-commands/src/session.rs",
+    "SpectralEditMulti.ny": "crates/audacity-effects/src/stage4.rs",
+    "SpectralEditParametricEQ.ny": "crates/audacity-effects/src/stage4.rs",
+    "SpectralEditShelves.ny": "crates/audacity-effects/src/stage4.rs",
+    "spectral-delete.ny": "crates/audacity-effects/src/stage4.rs",
+    "crossfadetracks.ny": "crates/audacity-effects/src/stage4.rs",
+    "sample-data-export.ny": "crates/audacity-effects/src/stage4.rs",
+    "sample-data-import.ny": "crates/audacity-effects/src/stage4.rs",
 }
 
 

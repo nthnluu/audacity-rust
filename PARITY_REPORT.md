@@ -2,7 +2,7 @@
 
 - **Reference Oracle:** `Audacity-3.7.9` (`86d74c7709`)
 - **Genuinely Verified Against Real Upstream C++ / Audacity Binary:** **12 / 12** crates
-- **Generated:** `2026-12-20 19:10 UTC`
+- **Generated:** `2026-12-20 19:35 UTC`
 
 > **Honesty & Anti-Drift Notice:** Only crates whose oracle compiles unmodified `reference/audacity/` C++ sources or runs the real Audacity 3.7.9 binary (`mod-script-pipe` / `.aup3`) are marked **verified**. Crates currently tested only against hand-written C++ mirror shims are marked **needs_real_oracle** and are blocked by `evals/gate.py` until re-verified against real Audacity 3.7.9.
 
@@ -15,20 +15,20 @@
 | P1 | `audacity-formats` | **verified** | `upstream_cpp` | 743 | 38/38 (100.0%) | 46/46 (100.0%) | 270/270 (100.0%) | 1 |
 | P1 | `audacity-geometry` | **verified** | `upstream_cpp` | 672 | 26/26 (100.0%) | 37/37 (100.0%) | 280/280 (100.0%) | 2 |
 | P2 | `audacity-project` | **verified** | `real_audacity_app` | 901 | - | - | - | 4 |
-| P2 | `audacity-tracks` | **verified** | `real_audacity_app` | 656 | - | - | - | 2 |
+| P2 | `audacity-tracks` | **verified** | `real_audacity_app` | 1024 | - | - | - | 3 |
 | P2 | `audacity-mixer` | **verified** | `real_audacity_app` | 201 | - | - | - | 2 |
-| P2 | `audacity-io` | **verified** | `real_audacity_app` | 929 | - | - | - | 4 |
-| P3 | `audacity-effects` | **verified** | `real_audacity_app` | 2645 | - | - | - | 4 |
-| P4 | `audacity-commands` | **verified** | `real_audacity_app` | 1510 | - | - | - | 4 |
+| P2 | `audacity-io` | **verified** | `real_audacity_app` | 1413 | - | - | - | 5 |
+| P3 | `audacity-effects` | **verified** | `real_audacity_app` | 3182 | - | - | - | 5 |
+| P4 | `audacity-commands` | **verified** | `real_audacity_app` | 3104 | - | - | - | 5 |
 | P4 | `audacity-paint` | **verified** | `upstream_cpp` | 264 | 4/4 (100.0%) | 4/4 (100.0%) | 140/140 (100.0%) | 2 |
-| P4 | `audacity-app` | **verified** | `real_audacity_app` | 7140 | - | - | - | 4 |
+| P4 | `audacity-app` | **verified** | `real_audacity_app` | 8334 | - | - | - | 5 |
 
 ## Full Audacity 3.7.9 Port Coverage (Excluding Cloud/Network)
 
 - **Total Tracked Audacity 3.7.9 Items:** `143` (Core C++ libs, 35 built-in C++ effects, 28 bundled stock effects, UI subsystems, recording & packaging)
-- **Verified Against Real Audacity 3.7.9:** `38`
-- **Implemented (Needs Real Audacity Verification):** `47`
-- **Not Yet Ported:** `58`
+- **Verified Against Real Audacity 3.7.9:** `39`
+- **Implemented (Needs Real Audacity Verification):** `72`
+- **Not Yet Ported:** `32`
 
 See [`plan/port_manifest.json`](plan/port_manifest.json) for the complete item-by-item inventory.
 
