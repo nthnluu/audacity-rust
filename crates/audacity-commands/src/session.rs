@@ -24,7 +24,7 @@ use audacity_io::{
 };
 use audacity_mixer::{mix_and_render, mix_tracks_stereo};
 use audacity_project::UndoManager;
-use audacity_tracks::{Label, LabelTrack, WaveClip, WaveTrack};
+use audacity_tracks::{Label, LabelTrack, NoteTrack, TimeTrack, WaveClip, WaveTrack};
 
 use crate::aup3_io::{load_session_aup3, save_session_aup3};
 use crate::parser::{parse_macro_line, parse_macro_script, ParsedMacroLine};
@@ -290,6 +290,17 @@ pub enum Command {
     SampleDataImport {
         path: PathBuf,
     },
+    AddTimeTrack,
+    RemoveTimeTrack,
+    AddNoteTrack {
+        name: Option<String>,
+    },
+    RemoveNoteTrack {
+        index: usize,
+    },
+    ImportMidi {
+        path: PathBuf,
+    },
     Split,
     SplitNew,
     SplitCut,
@@ -380,6 +391,8 @@ pub enum Command {
 pub struct ProjectSession {
     pub sample_rate: f64,
     pub tracks: Vec<WaveTrack>,
+    pub time_track: Option<TimeTrack>,
+    pub note_tracks: Vec<NoteTrack>,
     pub track_effects: Vec<Vec<RealtimeEffectSlot>>,
     pub track_effects_enabled: Vec<bool>,
     pub master_effects: Vec<RealtimeEffectSlot>,
@@ -403,6 +416,8 @@ impl ProjectSession {
         let mut session = Self {
             sample_rate,
             tracks: Vec::new(),
+            time_track: None,
+            note_tracks: Vec::new(),
             track_effects: Vec::new(),
             track_effects_enabled: Vec::new(),
             master_effects: Vec::new(),
@@ -500,6 +515,26 @@ impl ProjectSession {
             apply_realtime_chain(&mut stereo, self.sample_rate, &self.master_effects);
             r = stereo.pop().unwrap_or_default();
             l = stereo.pop().unwrap_or_default();
+        }
+        // Mix in any unmuted MIDI NoteTracks
+        for nt in &self.note_tracks {
+            let synth = nt.render_synth(self.sample_rate);
+            if synth.len() > l.len() {
+                l.resize(synth.len(), 0.0);
+                r.resize(synth.len(), 0.0);
+            }
+            for (i, &s) in synth.iter().enumerate() {
+                l[i] += s;
+                r[i] += s;
+            }
+        }
+        // Apply non-destructive variable-speed TimeTrack if active
+        if let Some(tt) = &self.time_track {
+            if tt.is_active() {
+                let mut warped = tt.warp_channels(&[l, r], self.sample_rate);
+                r = warped.pop().unwrap_or_default();
+                l = warped.pop().unwrap_or_default();
+            }
         }
         (l, r)
     }
@@ -1473,6 +1508,39 @@ impl ProjectSession {
                 self.tracks.push(tr);
                 self.push_undo("Sample Data Import");
                 Ok("Imported Sample Data".into())
+            }
+            Command::AddTimeTrack => {
+                if self.time_track.is_none() {
+                    self.time_track = Some(TimeTrack::default());
+                }
+                Ok("Added Time Track".into())
+            }
+            Command::RemoveTimeTrack => {
+                self.time_track = None;
+                Ok("Removed Time Track".into())
+            }
+            Command::AddNoteTrack { name } => {
+                let n =
+                    name.unwrap_or_else(|| format!("Note Track {}", self.note_tracks.len() + 1));
+                self.note_tracks.push(NoteTrack::new(n));
+                Ok("Added Note Track".into())
+            }
+            Command::RemoveNoteTrack { index } => {
+                if index < self.note_tracks.len() {
+                    self.note_tracks.remove(index);
+                }
+                Ok("Removed Note Track".into())
+            }
+            Command::ImportMidi { path } => {
+                let bytes = std::fs::read(&path).map_err(|e| format!("MIDI read failed: {e}"))?;
+                let name = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("MIDI")
+                    .to_owned();
+                let nt = NoteTrack::from_midi_bytes(name, &bytes)?;
+                self.note_tracks.push(nt);
+                Ok("Imported MIDI".into())
             }
             Command::Split => {
                 let t0 = self.selection.t0();

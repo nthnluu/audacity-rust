@@ -9,6 +9,10 @@ pub struct WaveClip {
     pub sample_rate: f64,
     /// Timeline start offset in seconds.
     pub offset: f64,
+    /// Non-destructive time-stretch multiplier (`1.0` = original speed, `2.0` = 2x longer).
+    pub stretch_ratio: f64,
+    /// Non-destructive pitch shift in cents (`0` = original pitch).
+    pub pitch_cents: i32,
     /// Channel-planar sample data (`channels[ch][frame]`).
     pub channels: Vec<Vec<f32>>,
     pub envelope: Envelope,
@@ -20,6 +24,8 @@ impl WaveClip {
             name: name.into(),
             sample_rate,
             offset: 0.0,
+            stretch_ratio: 1.0,
+            pitch_cents: 0,
             channels,
             envelope: Envelope::default(),
         }
@@ -38,7 +44,7 @@ impl WaveClip {
     }
 
     pub fn duration(&self) -> f64 {
-        (self.num_frames() as f64) / self.sample_rate
+        (self.num_frames() as f64) * self.stretch_ratio.clamp(0.25, 4.0) / self.sample_rate
     }
 
     pub fn start_time(&self) -> f64 {
@@ -68,6 +74,8 @@ impl WaveClip {
             name: self.name.clone(),
             sample_rate: self.sample_rate,
             offset: self.offset + (split_frame as f64) / self.sample_rate,
+            stretch_ratio: self.stretch_ratio,
+            pitch_cents: self.pitch_cents,
             channels: right_channels,
             envelope: self.envelope.clone(),
         };

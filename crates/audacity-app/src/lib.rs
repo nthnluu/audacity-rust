@@ -35,8 +35,9 @@ use crate::panels::{
 };
 use crate::prefs_io::SavedPrefs;
 use crate::timeline::{
-    draw_label_track, draw_live_recording_lane, draw_time_ruler, draw_track_lane, format_timecode,
-    DragState, EditTool, RulerMode, TimelineEvents, TrackViewMode, LEFT_GUTTER_WIDTH,
+    draw_label_track, draw_live_recording_lane, draw_note_track, draw_time_ruler, draw_time_track,
+    draw_track_lane, format_timecode, DragState, EditTool, RulerMode, TimelineEvents,
+    TrackViewMode, LEFT_GUTTER_WIDTH,
 };
 
 /// Snap-to grid granularity shown in the bottom Time Signature / Snap toolbar.
@@ -785,6 +786,15 @@ impl AudacityApp {
                         }
                         ui.close_menu();
                     }
+                    if ui.button("MIDI...").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("MIDI", &["mid", "midi"])
+                            .pick_file()
+                        {
+                            self.dispatch(Command::ImportMidi { path });
+                        }
+                        ui.close_menu();
+                    }
                 });
                 if ui.button("Export Audio...").clicked() {
                     self.export_dialog.sample_rate = self.session.sample_rate.round() as u32;
@@ -1130,6 +1140,14 @@ impl AudacityApp {
                     }
                     if ui.button("Stereo Track").clicked() {
                         self.dispatch(Command::NewStereoTrack { name: None });
+                        ui.close_menu();
+                    }
+                    if ui.button("Time Track").clicked() {
+                        self.dispatch(Command::AddTimeTrack);
+                        ui.close_menu();
+                    }
+                    if ui.button("Note Track").clicked() {
+                        self.dispatch(Command::AddNoteTrack { name: None });
                         ui.close_menu();
                     }
                 });
@@ -2626,7 +2644,11 @@ impl AudacityApp {
                     &mut events,
                 );
 
-                if !self.session.tracks.is_empty() || self.recorder.is_recording() {
+                if !self.session.tracks.is_empty()
+                    || self.session.time_track.is_some()
+                    || !self.session.note_tracks.is_empty()
+                    || self.recorder.is_recording()
+                {
                     let total_tracks = self.session.tracks.len();
                     let mono_flags: Vec<bool> = self
                         .session
@@ -2637,6 +2659,9 @@ impl AudacityApp {
 
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 3.0;
+                        if let Some(tt) = &mut self.session.time_track {
+                            draw_time_track(ui, tt, &self.zoom, self.light_theme, &mut events);
+                        }
                         for (idx, track) in self.session.tracks.iter_mut().enumerate() {
                             let next_is_mono = mono_flags.get(idx + 1).copied().unwrap_or(false);
                             draw_track_lane(
@@ -2670,6 +2695,16 @@ impl AudacityApp {
                                 self.recorder.sample_rate(),
                                 &self.zoom,
                                 self.light_theme,
+                            );
+                        }
+                        for (n_idx, nt) in self.session.note_tracks.iter_mut().enumerate() {
+                            draw_note_track(
+                                ui,
+                                n_idx,
+                                nt,
+                                &self.zoom,
+                                self.light_theme,
+                                &mut events,
                             );
                         }
                         draw_label_track(

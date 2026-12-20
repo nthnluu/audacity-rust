@@ -62,20 +62,46 @@ impl WaveTrack {
         self.clips.sort_by(|a, b| a.offset.total_cmp(&b.offset));
     }
 
-    /// Renders the track's clips into a flat channel-planar buffer `[0..duration]` (without gain/pan).
+    /// Renders the track's clips into a flat channel-planar buffer `[0..duration]` (without gain/pan),
+    /// applying clip gain envelopes and non-destructive clip `stretch_ratio`.
     pub fn render_flat(&self) -> Vec<Vec<f32>> {
         let total_frames = (self.total_duration() * self.sample_rate).round() as usize;
         let mut out = vec![vec![0.0_f32; total_frames]; self.num_channels];
         for clip in &self.clips {
             let start = (clip.offset * self.sample_rate).round().max(0.0) as usize;
-            let frames = clip.num_frames();
-            let mut env_buf = vec![1.0_f64; frames];
+            let raw_frames = clip.num_frames();
+            if raw_frames == 0 {
+                continue;
+            }
+            let ratio = clip.stretch_ratio.clamp(0.25, 4.0);
+            let out_frames = if (ratio - 1.0).abs() < 1e-9 {
+                raw_frames
+            } else {
+                ((raw_frames as f64) * ratio).round().max(1.0) as usize
+            };
+            let mut env_buf = vec![1.0_f64; out_frames];
             clip.envelope
                 .get_values(&mut env_buf, clip.offset, 1.0 / self.sample_rate);
             for ch in 0..self.num_channels.min(clip.channels.len()) {
-                for i in 0..frames {
-                    if start + i < total_frames {
-                        out[ch][start + i] += clip.channels[ch][i] * (env_buf[i] as f32);
+                if (ratio - 1.0).abs() < 1e-9 {
+                    for i in 0..raw_frames {
+                        if start + i < total_frames {
+                            out[ch][start + i] += clip.channels[ch][i] * (env_buf[i] as f32);
+                        }
+                    }
+                } else {
+                    let src = &clip.channels[ch];
+                    let scale = (raw_frames.saturating_sub(1) as f64)
+                        / (out_frames.saturating_sub(1).max(1) as f64);
+                    for i in 0..out_frames {
+                        if start + i < total_frames {
+                            let p = (i as f64) * scale;
+                            let idx = p.floor() as usize;
+                            let f = (p - (idx as f64)) as f32;
+                            let s0 = src[idx.min(raw_frames - 1)];
+                            let s1 = src[(idx + 1).min(raw_frames - 1)];
+                            out[ch][start + i] += (s0 + f * (s1 - s0)) * (env_buf[i] as f32);
+                        }
                     }
                 }
             }

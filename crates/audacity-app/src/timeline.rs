@@ -12,7 +12,7 @@ use audacity_commands::Command;
 use audacity_geometry::{SelectedRegion, ZoomInfo};
 use audacity_math::{db_to_linear, linear_to_db};
 use audacity_paint::{compute_waveform_columns, render_spectrogram_rgba};
-use audacity_tracks::{LabelTrack, WaveTrack};
+use audacity_tracks::{LabelTrack, NoteTrack, TimeTrack, WaveTrack};
 use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, Sense, Stroke, TextureHandle, Vec2};
 
 /// Width of the left Track Control Panel.
@@ -58,6 +58,11 @@ pub enum DragState {
         clip_idx: usize,
         start_time: f64,
         orig_offset: f64,
+    },
+    StretchClip {
+        track_idx: usize,
+        clip_idx: usize,
+        orig_raw_dur: f64,
     },
     EnvelopeEdit {
         track_idx: usize,
@@ -811,6 +816,22 @@ pub fn draw_track_lane(
                     .position_to_time((pos.x - rect.left()) as i64, 0)
                     .max(0.0);
 
+                // Check Alt+Drag on a Clip's right edge for non-destructive Clip Time-Stretching
+                let alt_held = ctx.input(|i| i.modifiers.alt);
+                let hit_stretch = if alt_held && !collapsed {
+                    track.clips.iter().enumerate().find_map(|(ci, c)| {
+                        let ex = rect.left() + zoom.time_to_position(c.end_time(), 0) as f32;
+                        if (pos.x - ex).abs() <= 10.0 {
+                            let raw_dur = (c.num_frames() as f64) / c.sample_rate.max(1.0);
+                            Some((ci, raw_dur.max(0.001)))
+                        } else {
+                            None
+                        }
+                    })
+                } else {
+                    None
+                };
+
                 // Check if dragging a Clip Title Bar (top 16px)
                 let in_clip_bar = !collapsed && (pos.y - rect.top()) <= clip_bar_h;
                 let hit_clip = if in_clip_bar {
@@ -824,7 +845,13 @@ pub fn draw_track_lane(
                     None
                 };
 
-                if let Some((ci, orig_offset)) = hit_clip {
+                if let Some((ci, orig_raw_dur)) = hit_stretch {
+                    *drag_state = DragState::StretchClip {
+                        track_idx,
+                        clip_idx: ci,
+                        orig_raw_dur,
+                    };
+                } else if let Some((ci, orig_offset)) = hit_clip {
                     *drag_state = DragState::MoveClip {
                         track_idx,
                         clip_idx: ci,
@@ -886,6 +913,17 @@ pub fn draw_track_lane(
                             events.mix_dirty = true;
                         }
                     }
+                    DragState::StretchClip {
+                        track_idx: ti,
+                        clip_idx: ci,
+                        orig_raw_dur,
+                    } if ti == track_idx => {
+                        if let Some(clip) = track.clips.get_mut(ci) {
+                            let new_dur = (t - clip.offset).max(0.01);
+                            clip.stretch_ratio = (new_dur / orig_raw_dur).clamp(0.25, 4.0);
+                            events.mix_dirty = true;
+                        }
+                    }
                     DragState::EnvelopeEdit { track_idx: ti } if ti == track_idx => {
                         // Map vertical pointer distance from channel center to envelope gain [0.0..2.0]
                         let rel_y = ((pos.y - (rect.top() + clip_bar_h))
@@ -925,6 +963,11 @@ pub fn draw_track_lane(
                 DragState::MoveClip { track_idx: ti, .. } if ti == track_idx => {
                     events.commands.push(Command::CommitHistory {
                         description: "Time Shift".into(),
+                    });
+                }
+                DragState::StretchClip { track_idx: ti, .. } if ti == track_idx => {
+                    events.commands.push(Command::CommitHistory {
+                        description: "Stretch Clip".into(),
                     });
                 }
                 DragState::EnvelopeEdit { track_idx: ti } if ti == track_idx => {
@@ -1340,6 +1383,199 @@ pub fn draw_live_recording_lane(
             true,
             light_theme,
         );
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, panel_border));
+    });
+}
+
+/// Renders an interactive `TimeTrack` lane (50%..200% speed envelope) aligned with `LEFT_GUTTER_WIDTH`.
+pub fn draw_time_track(
+    ui: &mut egui::Ui,
+    time_track: &mut TimeTrack,
+    zoom: &ZoomInfo,
+    light_theme: bool,
+    events: &mut TimelineEvents,
+) {
+    let lane_h = 74.0_f32;
+    let (panel_bg, panel_border, canvas_bg) = if light_theme {
+        (
+            Color32::from_rgb(230, 233, 240),
+            Color32::from_rgb(178, 184, 196),
+            Color32::from_rgb(244, 246, 250),
+        )
+    } else {
+        (
+            Color32::from_rgb(42, 46, 56),
+            Color32::from_rgb(66, 72, 86),
+            Color32::from_rgb(24, 27, 34),
+        )
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.allocate_ui_with_layout(
+            Vec2::new(LEFT_GUTTER_WIDTH, lane_h),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                egui::Frame::none()
+                    .fill(panel_bg)
+                    .stroke(Stroke::new(1.0_f32, panel_border))
+                    .inner_margin(egui::Margin::same(6.0))
+                    .show(ui, |ui| {
+                        ui.set_width(LEFT_GUTTER_WIDTH - 14.0);
+                        ui.set_height(lane_h - 14.0);
+                        ui.horizontal(|ui| {
+                            if ui.small_button("×").clicked() {
+                                events.commands.push(Command::RemoveTimeTrack);
+                            }
+                            ui.strong(&time_track.name);
+                        });
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{:.0}% - {:.0}%",
+                                time_track.range_lower * 100.0,
+                                time_track.range_upper * 100.0
+                            ))
+                            .size(10.0),
+                        );
+                    });
+            },
+        );
+        let w = ui.available_width().max(120.0);
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, lane_h), Sense::click_and_drag());
+        if resp.clicked() || resp.dragged() {
+            if let Some(pos) = resp.interact_pointer_pos() {
+                let t = zoom
+                    .position_to_time((pos.x - rect.left()) as i64, 0)
+                    .max(0.0);
+                let frac = (1.0 - (pos.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0);
+                let speed = time_track.range_lower
+                    + f64::from(frac) * (time_track.range_upper - time_track.range_lower);
+                let tol = (8.0 / zoom.zoom().max(1.0)).clamp(0.005, 0.25);
+                time_track.envelope.insert_or_update(t, speed, tol);
+                events.mix_dirty = true;
+            }
+        }
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, canvas_bg);
+        let unity_frac = ((1.0 - time_track.range_lower)
+            / (time_track.range_upper - time_track.range_lower).max(1e-6))
+            as f32;
+        let unity_y = rect.bottom() - unity_frac * rect.height();
+        painter.line_segment(
+            [
+                Pos2::new(rect.left(), unity_y),
+                Pos2::new(rect.right(), unity_y),
+            ],
+            Stroke::new(1.0_f32, Color32::from_rgb(150, 156, 170)),
+        );
+        let mut pts = Vec::new();
+        for x in (0..=(w as usize)).step_by(6) {
+            let t = zoom.position_to_time(x as i64, 0).max(0.0);
+            let sp = time_track.speed_at(t);
+            let f = ((sp - time_track.range_lower)
+                / (time_track.range_upper - time_track.range_lower).max(1e-6))
+                as f32;
+            pts.push(Pos2::new(
+                rect.left() + (x as f32),
+                rect.bottom() - f * rect.height(),
+            ));
+        }
+        if pts.len() >= 2 {
+            painter.add(egui::Shape::line(
+                pts,
+                Stroke::new(1.8_f32, Color32::from_rgb(165, 75, 220)),
+            ));
+        }
+        for pt in time_track.envelope.points() {
+            let px = rect.left() + zoom.time_to_position(pt.t, 0) as f32;
+            let f = ((pt.val - time_track.range_lower)
+                / (time_track.range_upper - time_track.range_lower).max(1e-6))
+                as f32;
+            let py = rect.bottom() - f * rect.height();
+            painter.circle(
+                Pos2::new(px, py),
+                3.5,
+                Color32::WHITE,
+                Stroke::new(1.2_f32, Color32::from_rgb(165, 75, 220)),
+            );
+        }
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, panel_border));
+    });
+}
+
+/// Renders a MIDI `NoteTrack` Piano Roll lane aligned with `LEFT_GUTTER_WIDTH`.
+pub fn draw_note_track(
+    ui: &mut egui::Ui,
+    track_idx: usize,
+    note_track: &mut NoteTrack,
+    zoom: &ZoomInfo,
+    light_theme: bool,
+    events: &mut TimelineEvents,
+) {
+    let lane_h = 92.0_f32;
+    let (panel_bg, panel_border, canvas_bg) = if light_theme {
+        (
+            Color32::from_rgb(230, 233, 240),
+            Color32::from_rgb(178, 184, 196),
+            Color32::from_rgb(244, 246, 250),
+        )
+    } else {
+        (
+            Color32::from_rgb(42, 46, 56),
+            Color32::from_rgb(66, 72, 86),
+            Color32::from_rgb(24, 27, 34),
+        )
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.allocate_ui_with_layout(
+            Vec2::new(LEFT_GUTTER_WIDTH, lane_h),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                egui::Frame::none()
+                    .fill(panel_bg)
+                    .stroke(Stroke::new(1.0_f32, panel_border))
+                    .inner_margin(egui::Margin::same(6.0))
+                    .show(ui, |ui| {
+                        ui.set_width(LEFT_GUTTER_WIDTH - 14.0);
+                        ui.set_height(lane_h - 14.0);
+                        ui.horizontal(|ui| {
+                            if ui.small_button("×").clicked() {
+                                events
+                                    .commands
+                                    .push(Command::RemoveNoteTrack { index: track_idx });
+                            }
+                            ui.strong(&note_track.name);
+                        });
+                        ui.label(
+                            egui::RichText::new(format!("MIDI ({} notes)", note_track.notes.len()))
+                                .size(10.0),
+                        );
+                        if ui.selectable_label(note_track.muted, "Mute").clicked() {
+                            note_track.muted = !note_track.muted;
+                            events.mix_dirty = true;
+                        }
+                    });
+            },
+        );
+        let w = ui.available_width().max(120.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, lane_h), Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, canvas_bg);
+        for n in &note_track.notes {
+            let x0 = (rect.left() + zoom.time_to_position(n.start_sec, 0) as f32)
+                .clamp(rect.left(), rect.right());
+            let x1 = (rect.left() + zoom.time_to_position(n.end_sec, 0) as f32)
+                .clamp(x0 + 3.0, rect.right());
+            let pitch_frac = ((f32::from(n.pitch).clamp(36.0, 96.0) - 36.0) / 60.0).clamp(0.0, 1.0);
+            let y = rect.bottom() - 4.0 - pitch_frac * (rect.height() - 8.0);
+            let note_rect = Rect::from_min_max(Pos2::new(x0, y - 3.0), Pos2::new(x1, y + 3.0));
+            let col = if note_track.muted {
+                Color32::from_rgb(135, 140, 152)
+            } else {
+                Color32::from_rgb(48, 152, 118)
+            };
+            painter.rect_filled(note_rect, 1.5, col);
+        }
         painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, panel_border));
     });
 }
