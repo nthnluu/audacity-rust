@@ -5,14 +5,17 @@ use std::path::PathBuf;
 use audacity_effects::{
     adjustable_fade, amplify, analyze_beat_finder, analyze_label_sounds, apply_reverb_mono,
     auto_duck, bass_and_treble, butterworth_filter, capture_noise_profile, change_pitch,
-    change_speed, change_tempo, click_removal, clip_fix, compressor, crossfade_clips, delay,
-    distortion, echo, fade_in, fade_out, filter_curve_eq, find_clipping, generate_chirp,
-    generate_dtmf, generate_noise, generate_pluck, generate_rhythm_track, generate_risset_drum,
-    generate_silence, generate_tone, graphic_eq, invert, limiter, loudness_normalize, noise_gate,
-    noise_reduction, normalize, notch_filter, paulstretch, phaser, repair_selection, repeat,
-    reverse, studio_fade_out, tremolo, truncate_silence, vocoder, wahwah, AutoDuckParams,
-    BassTrebleParams, CompressorParams, DelayParams, DistortionParams, DistortionType, NoiseKind,
-    NoiseProfile, NoiseReductionParams, PhaserParams, ReverbParams, WahwahParams, Waveform,
+    change_speed, change_tempo, click_removal, clip_fix, compressor, crossfade_clips,
+    crossfade_tracks, delay, distortion, echo, fade_in, fade_out, filter_curve_eq, find_clipping,
+    generate_chirp, generate_dtmf, generate_noise, generate_pluck, generate_rhythm_track,
+    generate_risset_drum, generate_silence, generate_tone, graphic_eq, invert, legacy_compressor,
+    limiter, loudness_normalize, noise_gate, noise_reduction, normalize, notch_filter, paulstretch,
+    phaser, repair_selection, repeat, reverse, sample_data_export_text, sample_data_import_text,
+    shelf_filter, sliding_stretch, spectral_delete, spectral_edit_multi,
+    spectral_edit_parametric_eq, spectral_edit_shelves, studio_fade_out, tremolo, truncate_silence,
+    vocoder, wahwah, AutoDuckParams, BassTrebleParams, CompressorParams, DelayParams,
+    DistortionParams, DistortionType, LegacyCompressorParams, NoiseKind, NoiseProfile,
+    NoiseReductionParams, PhaserParams, ReverbParams, SlidingStretchParams, WahwahParams, Waveform,
 };
 use audacity_formats::Tags;
 use audacity_geometry::SelectedRegion;
@@ -246,6 +249,46 @@ pub enum Command {
     RegularIntervalLabels {
         interval_sec: f64,
         prefix: String,
+    },
+    ShelfFilter {
+        high_shelf: bool,
+        freq_hz: f64,
+        gain_db: f64,
+    },
+    LegacyCompressor {
+        params: LegacyCompressorParams,
+    },
+    SlidingStretch {
+        params: SlidingStretchParams,
+    },
+    SpectralDelete {
+        f_low: f64,
+        f_high: f64,
+    },
+    SpectralEditMulti {
+        f_low: Option<f64>,
+        f_high: Option<f64>,
+    },
+    SpectralEditParametricEq {
+        f_low: f64,
+        f_high: f64,
+        gain_db: f64,
+    },
+    SpectralEditShelves {
+        f_low: Option<f64>,
+        f_high: Option<f64>,
+        gain_db: f64,
+    },
+    CrossfadeTracks {
+        constant_power: bool,
+    },
+    SampleDataExport {
+        path: PathBuf,
+        csv: bool,
+        max_samples: usize,
+    },
+    SampleDataImport {
+        path: PathBuf,
     },
     Split,
     SplitNew,
@@ -1295,6 +1338,142 @@ impl ProjectSession {
                 self.push_undo("Regular Interval Labels");
                 Ok(format!("Added {} labels", idx - 1))
             }
+            Command::ShelfFilter {
+                high_shelf,
+                freq_hz,
+                gain_db,
+            } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let out = shelf_filter(&ch[s0..s1], sr, high_shelf, freq_hz, gain_db, 1.0);
+                    ch[s0..s1].copy_from_slice(&out);
+                });
+                self.push_undo("Shelf Filter");
+                Ok("Applied Shelf Filter".into())
+            }
+            Command::LegacyCompressor { params } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let out = legacy_compressor(&ch[s0..s1], sr, &params);
+                    ch[s0..s1].copy_from_slice(&out);
+                });
+                self.push_undo("Legacy Compressor");
+                Ok("Applied Legacy Compressor".into())
+            }
+            Command::SlidingStretch { params } => {
+                let sel = self.selection;
+                for track in &mut self.tracks {
+                    let sr = track.sample_rate;
+                    let flat = track.render_flat();
+                    let mut out_chs = Vec::with_capacity(flat.len());
+                    for ch in flat {
+                        let (s0, s1) = if sel.is_point() {
+                            (0, ch.len())
+                        } else {
+                            let a = ((sel.t0() * sr).round().max(0.0) as usize).min(ch.len());
+                            let b = ((sel.t1() * sr).round().max(0.0) as usize)
+                                .min(ch.len())
+                                .max(a);
+                            (a, b)
+                        };
+                        let stretched = sliding_stretch(&ch[s0..s1], sr, &params);
+                        let mut merged =
+                            Vec::with_capacity(s0 + stretched.len() + ch.len().saturating_sub(s1));
+                        merged.extend_from_slice(&ch[..s0]);
+                        merged.extend_from_slice(&stretched);
+                        merged.extend_from_slice(&ch[s1..]);
+                        out_chs.push(merged);
+                    }
+                    let name = track.name.clone();
+                    track.clips.clear();
+                    track.clips.push(WaveClip::new(name, sr, out_chs));
+                }
+                self.push_undo("Sliding Stretch");
+                Ok("Applied Sliding Stretch".into())
+            }
+            Command::SpectralDelete { f_low, f_high } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let out = spectral_delete(&ch[s0..s1], sr, f_low, f_high);
+                    ch[s0..s1].copy_from_slice(&out);
+                });
+                self.push_undo("Spectral Delete");
+                Ok("Applied Spectral Delete".into())
+            }
+            Command::SpectralEditMulti { f_low, f_high } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let out = spectral_edit_multi(&ch[s0..s1], sr, f_low, f_high);
+                    ch[s0..s1].copy_from_slice(&out);
+                });
+                self.push_undo("Spectral Edit Multi Tool");
+                Ok("Applied Spectral Edit Multi Tool".into())
+            }
+            Command::SpectralEditParametricEq {
+                f_low,
+                f_high,
+                gain_db,
+            } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let out = spectral_edit_parametric_eq(&ch[s0..s1], sr, f_low, f_high, gain_db);
+                    ch[s0..s1].copy_from_slice(&out);
+                });
+                self.push_undo("Spectral Edit Parametric EQ");
+                Ok("Applied Spectral Edit Parametric EQ".into())
+            }
+            Command::SpectralEditShelves {
+                f_low,
+                f_high,
+                gain_db,
+            } => {
+                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
+                    let out = spectral_edit_shelves(&ch[s0..s1], sr, f_low, f_high, gain_db);
+                    ch[s0..s1].copy_from_slice(&out);
+                });
+                self.push_undo("Spectral Edit Shelves");
+                Ok("Applied Spectral Edit Shelves".into())
+            }
+            Command::CrossfadeTracks { constant_power } => {
+                if self.tracks.len() < 2 {
+                    return Err("Crossfade Tracks requires at least 2 tracks.".into());
+                }
+                let mut top = self.tracks[0].render_flat();
+                let mut bot = self.tracks[1].render_flat();
+                let nch = top.len().min(bot.len());
+                for c in 0..nch {
+                    crossfade_tracks(&mut top[c], &mut bot[c], constant_power);
+                }
+                let n0 = self.tracks[0].name.clone();
+                let sr0 = self.tracks[0].sample_rate;
+                self.tracks[0].clips.clear();
+                self.tracks[0].clips.push(WaveClip::new(n0, sr0, top));
+                let n1 = self.tracks[1].name.clone();
+                let sr1 = self.tracks[1].sample_rate;
+                self.tracks[1].clips.clear();
+                self.tracks[1].clips.push(WaveClip::new(n1, sr1, bot));
+                self.push_undo("Crossfade Tracks");
+                Ok("Applied Crossfade Tracks".into())
+            }
+            Command::SampleDataExport {
+                path,
+                csv,
+                max_samples,
+            } => {
+                let (l, _) = self.mix_stereo();
+                let txt = sample_data_export_text(&l, self.sample_rate, csv, max_samples);
+                std::fs::write(&path, txt).map_err(|e| format!("sample export failed: {e}"))?;
+                Ok(format!("Exported sample data to {}", path.display()))
+            }
+            Command::SampleDataImport { path } => {
+                let txt = std::fs::read_to_string(&path)
+                    .map_err(|e| format!("sample import failed: {e}"))?;
+                let samples = sample_data_import_text(&txt);
+                let name = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Sample Data")
+                    .to_owned();
+                let tr = WaveTrack::from_mono(name, self.sample_rate, samples);
+                self.tracks.push(tr);
+                self.push_undo("Sample Data Import");
+                Ok("Imported Sample Data".into())
+            }
             Command::Split => {
                 let t0 = self.selection.t0();
                 let t1 = self.selection.t1();
@@ -1961,6 +2140,11 @@ impl ProjectSession {
             },
             "LoudnessNormalization" => Command::LoudnessNormalize {
                 target_lufs: parsed.get_f64("LUFSLevel", -23.0),
+            },
+            "ShelfFilter" => Command::ShelfFilter {
+                high_shelf: parsed.get_str("TYPE", "Low").eq_ignore_ascii_case("High"),
+                freq_hz: parsed.get_f64("HZ", 1000.0),
+                gain_db: parsed.get_f64("GAIN", -6.0),
             },
             "Reverb" => Command::Reverb {
                 params: ReverbParams {

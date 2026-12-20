@@ -15,9 +15,10 @@ use std::path::PathBuf;
 
 use audacity_commands::{Command, ProjectSession};
 use audacity_effects::{
-    analyze_measure_rms, measure_contrast_rms_db, AutoDuckParams, BassTrebleParams,
-    CompressorParams, DelayParams, DistortionParams, NoiseKind, NoiseReductionParams, PhaserParams,
-    ReverbParams, WahwahParams, Waveform,
+    analyze_measure_rms, detect_tempo_bpm, measure_contrast_rms_db, AutoDuckParams,
+    BassTrebleParams, CompressorParams, DelayParams, DistortionParams, LegacyCompressorParams,
+    NoiseKind, NoiseReductionParams, PhaserParams, ReverbParams, SlidingStretchParams,
+    WahwahParams, Waveform,
 };
 use audacity_fft::WindowFunc;
 use audacity_geometry::ZoomInfo;
@@ -27,7 +28,7 @@ use audacity_io::{
 };
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, TextureHandle, Vec2};
 
-use crate::dialogs::{show_active_dialog, ActiveDialog, DialogOutcome};
+use crate::dialogs::{show_active_dialog, ActiveDialog, DialogOutcome, SpectralToolMode};
 use crate::panels::{
     draw_edit_labels_dialog, draw_export_dialog, draw_mixer_board, draw_preferences_window,
     draw_realtime_effects_panel, ExportAction, ExportDialogState, PreferencesState,
@@ -1300,6 +1301,12 @@ impl AudacityApp {
                         self.dispatch(Command::CrossfadeClips);
                         ui.close_menu();
                     }
+                    if ui.button("Crossfade Tracks").clicked() {
+                        self.dispatch(Command::CrossfadeTracks {
+                            constant_power: true,
+                        });
+                        ui.close_menu();
+                    }
                     if ui.button("Fade In").clicked() {
                         self.dispatch(Command::FadeIn);
                         ui.close_menu();
@@ -1326,6 +1333,12 @@ impl AudacityApp {
                     if ui.button("Change Tempo...").clicked() {
                         self.active_dialog = ActiveDialog::ChangeTempo {
                             percent_change: 0.0,
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Sliding Stretch...").clicked() {
+                        self.active_dialog = ActiveDialog::SlidingStretch {
+                            params: SlidingStretchParams::default(),
                         };
                         ui.close_menu();
                     }
@@ -1376,6 +1389,14 @@ impl AudacityApp {
                         self.active_dialog = ActiveDialog::NotchFilter {
                             freq_hz: 60.0,
                             q: 4.0,
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Shelf Filter...").clicked() {
+                        self.active_dialog = ActiveDialog::ShelfFilter {
+                            high_shelf: false,
+                            freq_hz: 1000.0,
+                            gain_db: -6.0,
                         };
                         ui.close_menu();
                     }
@@ -1503,6 +1524,54 @@ impl AudacityApp {
                         ui.close_menu();
                     }
                 });
+
+                ui.menu_button("Spectral Tools", |ui| {
+                    if ui.button("Spectral Delete...").clicked() {
+                        self.active_dialog = ActiveDialog::SpectralTool {
+                            mode: SpectralToolMode::Delete,
+                            f_low: 500.0,
+                            f_high: 2000.0,
+                            gain_db: 0.0,
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Spectral Edit Multi Tool...").clicked() {
+                        self.active_dialog = ActiveDialog::SpectralTool {
+                            mode: SpectralToolMode::Multi,
+                            f_low: 500.0,
+                            f_high: 2000.0,
+                            gain_db: 0.0,
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Spectral Edit Parametric EQ...").clicked() {
+                        self.active_dialog = ActiveDialog::SpectralTool {
+                            mode: SpectralToolMode::ParametricEq,
+                            f_low: 500.0,
+                            f_high: 2000.0,
+                            gain_db: -6.0,
+                        };
+                        ui.close_menu();
+                    }
+                    if ui.button("Spectral Edit Shelves...").clicked() {
+                        self.active_dialog = ActiveDialog::SpectralTool {
+                            mode: SpectralToolMode::Shelves,
+                            f_low: 500.0,
+                            f_high: 4000.0,
+                            gain_db: -6.0,
+                        };
+                        ui.close_menu();
+                    }
+                });
+
+                ui.menu_button("Legacy", |ui| {
+                    if ui.button("Legacy Compressor...").clicked() {
+                        self.active_dialog = ActiveDialog::LegacyCompressor {
+                            params: LegacyCompressorParams::default(),
+                        };
+                        ui.close_menu();
+                    }
+                });
             });
 
             ui.menu_button("Analyze", |ui| {
@@ -1510,6 +1579,15 @@ impl AudacityApp {
                     self.active_dialog = ActiveDialog::BeatFinder {
                         threshold_pct: 65.0,
                     };
+                    ui.close_menu();
+                }
+                if ui.button("Detect Tempo").clicked() {
+                    let samples = self.selected_mono_samples();
+                    let bpm = detect_tempo_bpm(&samples, self.session.sample_rate);
+                    if let Some(v) = bpm {
+                        self.tempo_bpm = (v as f32).clamp(30.0, 300.0);
+                    }
+                    self.active_dialog = ActiveDialog::DetectTempoResult { bpm };
                     ui.close_menu();
                 }
                 if ui.button("Contrast...").clicked() {
@@ -1568,6 +1646,30 @@ impl AudacityApp {
                         interval_sec: 1.0,
                         prefix: "Label ".into(),
                     };
+                    ui.close_menu();
+                }
+                ui.separator();
+                if ui.button("Sample Data Export...").clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("CSV / Text", &["csv", "txt"])
+                        .set_file_name("samples.csv")
+                        .save_file()
+                    {
+                        self.dispatch(Command::SampleDataExport {
+                            path,
+                            csv: true,
+                            max_samples: 100_000,
+                        });
+                    }
+                    ui.close_menu();
+                }
+                if ui.button("Sample Data Import...").clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Text / CSV", &["txt", "csv"])
+                        .pick_file()
+                    {
+                        self.dispatch(Command::SampleDataImport { path });
+                    }
                     ui.close_menu();
                 }
             });

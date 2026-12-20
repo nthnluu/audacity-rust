@@ -3,8 +3,8 @@
 use audacity_commands::Command;
 use audacity_effects::{
     AutoDuckParams, BassTrebleParams, CompressorParams, DelayParams, DelayType, DistortionParams,
-    DistortionType, NoiseKind, NoiseReductionParams, PhaserParams, ReverbParams, WahwahParams,
-    Waveform, GRAPHIC_EQ_BANDS_HZ,
+    DistortionType, LegacyCompressorParams, NoiseKind, NoiseReductionParams, PhaserParams,
+    ReverbParams, SlidingStretchParams, WahwahParams, Waveform, GRAPHIC_EQ_BANDS_HZ,
 };
 use audacity_fft::{compute_spectrum, WindowFunc};
 use eframe::egui::{self, Color32, Pos2, Sense, Stroke, Vec2};
@@ -199,6 +199,35 @@ pub enum ActiveDialog {
     MeasureRmsResult {
         rms_db: f64,
     },
+    ShelfFilter {
+        high_shelf: bool,
+        freq_hz: f64,
+        gain_db: f64,
+    },
+    LegacyCompressor {
+        params: LegacyCompressorParams,
+    },
+    SlidingStretch {
+        params: SlidingStretchParams,
+    },
+    SpectralTool {
+        mode: SpectralToolMode,
+        f_low: f64,
+        f_high: f64,
+        gain_db: f64,
+    },
+    DetectTempoResult {
+        bpm: Option<f64>,
+    },
+}
+
+/// Which Spectral Tools dialog mode is active.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpectralToolMode {
+    Delete,
+    Multi,
+    ParametricEq,
+    Shelves,
 }
 
 /// Outcome returned from rendering the currently open modal dialog.
@@ -1949,6 +1978,210 @@ pub fn show_active_dialog(
                 .resizable(false)
                 .show(ctx, |ui| {
                     ui.label(format!("RMS level: {rms_db:.2} dB"));
+                    ui.separator();
+                    if ui.button("OK").clicked() {
+                        outcome = DialogOutcome::Close;
+                    }
+                });
+        }
+        ActiveDialog::ShelfFilter {
+            high_shelf,
+            freq_hz,
+            gain_db,
+        } => {
+            egui::Window::new("Shelf Filter")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Filter type:");
+                        ui.radio_value(high_shelf, false, "Low-shelf");
+                        ui.radio_value(high_shelf, true, "High-shelf");
+                    });
+                    ui.add(
+                        egui::Slider::new(freq_hz, 10.0..=10000.0)
+                            .logarithmic(true)
+                            .text("Frequency (Hz)"),
+                    );
+                    ui.add(egui::Slider::new(gain_db, -36.0..=36.0).text("Amount (dB)"));
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::ShelfFilter {
+                                high_shelf: *high_shelf,
+                                freq_hz: *freq_hz,
+                                gain_db: *gain_db,
+                            });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::ShelfFilter {
+                                high_shelf: *high_shelf,
+                                freq_hz: *freq_hz,
+                                gain_db: *gain_db,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::LegacyCompressor { params } => {
+            egui::Window::new("Legacy Compressor")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(&mut params.threshold_db, -60.0..=-1.0)
+                            .text("Threshold (dB)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.noise_floor_db, -80.0..=-20.0)
+                            .text("Noise Floor (dB)"),
+                    );
+                    ui.add(egui::Slider::new(&mut params.ratio, 1.1..=10.0).text("Ratio"));
+                    ui.add(
+                        egui::Slider::new(&mut params.attack_sec, 0.1..=5.0)
+                            .text("Attack Time (s)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.release_sec, 1.0..=30.0)
+                            .text("Release Time (s)"),
+                    );
+                    ui.checkbox(
+                        &mut params.normalize_0db,
+                        "Make-up gain for 0 dB after compressing",
+                    );
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(Command::LegacyCompressor {
+                                params: *params,
+                            });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(Command::LegacyCompressor {
+                                params: *params,
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::SlidingStretch { params } => {
+            egui::Window::new("Sliding Stretch")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(&mut params.initial_tempo_pct, -50.0..=100.0)
+                            .text("Initial Tempo Change (%)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.final_tempo_pct, -50.0..=100.0)
+                            .text("Final Tempo Change (%)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.initial_pitch_semitones, -12.0..=12.0)
+                            .text("Initial Pitch Shift (semitones)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut params.final_pitch_semitones, -12.0..=12.0)
+                            .text("Final Pitch Shift (semitones)"),
+                    );
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome =
+                                DialogOutcome::Preview(Command::SlidingStretch { params: *params });
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome =
+                                DialogOutcome::Execute(Command::SlidingStretch { params: *params });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::SpectralTool {
+            mode,
+            f_low,
+            f_high,
+            gain_db,
+        } => {
+            let title = match mode {
+                SpectralToolMode::Delete => "Spectral Delete",
+                SpectralToolMode::Multi => "Spectral Edit Multi Tool",
+                SpectralToolMode::ParametricEq => "Spectral Edit Parametric EQ",
+                SpectralToolMode::Shelves => "Spectral Edit Shelves",
+            };
+            egui::Window::new(title)
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::Slider::new(f_low, 20.0..=18000.0)
+                            .logarithmic(true)
+                            .text("Low Frequency (Hz)"),
+                    );
+                    ui.add(
+                        egui::Slider::new(f_high, 40.0..=20000.0)
+                            .logarithmic(true)
+                            .text("High Frequency (Hz)"),
+                    );
+                    if matches!(
+                        mode,
+                        SpectralToolMode::ParametricEq | SpectralToolMode::Shelves
+                    ) {
+                        ui.add(egui::Slider::new(gain_db, -24.0..=24.0).text("Gain (dB)"));
+                    }
+                    let build_cmd = || match mode {
+                        SpectralToolMode::Delete => Command::SpectralDelete {
+                            f_low: *f_low,
+                            f_high: (*f_high).max(*f_low + 1.0),
+                        },
+                        SpectralToolMode::Multi => Command::SpectralEditMulti {
+                            f_low: Some(*f_low),
+                            f_high: Some((*f_high).max(*f_low + 1.0)),
+                        },
+                        SpectralToolMode::ParametricEq => Command::SpectralEditParametricEq {
+                            f_low: *f_low,
+                            f_high: (*f_high).max(*f_low + 1.0),
+                            gain_db: *gain_db,
+                        },
+                        SpectralToolMode::Shelves => Command::SpectralEditShelves {
+                            f_low: Some(*f_low),
+                            f_high: Some((*f_high).max(*f_low + 1.0)),
+                            gain_db: *gain_db,
+                        },
+                    };
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Preview").clicked() {
+                            outcome = DialogOutcome::Preview(build_cmd());
+                        }
+                        if ui.button("Apply").clicked() {
+                            outcome = DialogOutcome::Execute(build_cmd());
+                        }
+                        if ui.button("Cancel").clicked() {
+                            outcome = DialogOutcome::Close;
+                        }
+                    });
+                });
+        }
+        ActiveDialog::DetectTempoResult { bpm } => {
+            egui::Window::new("Detect Tempo")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    match bpm {
+                        Some(v) => ui.label(format!("Estimated Tempo: {v:.1} BPM")),
+                        None => ui.label("Unable to detect tempo (selection too short or silent)."),
+                    };
                     ui.separator();
                     if ui.button("OK").clicked() {
                         outcome = DialogOutcome::Close;

@@ -11,6 +11,7 @@ pub mod generators;
 pub mod reverb;
 pub mod stage2;
 pub mod stage3;
+pub mod stage4;
 
 pub use basic::{
     amplify, butterworth_filter, echo, fade_in, fade_out, invert, loudness_normalize, normalize,
@@ -33,6 +34,12 @@ pub use stage3::{
     delay, filter_curve_eq, generate_pluck, generate_rhythm_track, generate_risset_drum,
     graphic_eq, noise_reduction, paulstretch, vocoder, AutoDuckParams, DelayParams, DelayType,
     NoiseProfile, NoiseReductionParams, GRAPHIC_EQ_BANDS_HZ,
+};
+pub use stage4::{
+    crossfade_tracks, detect_tempo_bpm, legacy_compressor, sample_data_export_text,
+    sample_data_import_text, shelf_filter, sliding_stretch, spectral_delete, spectral_edit_multi,
+    spectral_edit_parametric_eq, spectral_edit_shelves, LegacyCompressorParams,
+    SlidingStretchParams,
 };
 
 #[cfg(test)]
@@ -118,5 +125,39 @@ mod tests {
         crossfade_clips(&mut clipped);
         let voc = vocoder(&tone, &noise, sr, 24);
         assert_eq!(voc.len(), tone.len());
+
+        // Stage 4: ShelfFilter, LegacyCompressor, SlidingStretch, Spectral Tools, Sample Data, BPM
+        let sh = shelf_filter(&tone, sr, false, 1000.0, -6.0, 1.0);
+        assert_eq!(sh.len(), tone.len());
+        let lc = legacy_compressor(&tone, sr, &LegacyCompressorParams::default());
+        assert_eq!(lc.len(), tone.len());
+        let ss = sliding_stretch(
+            &tone,
+            sr,
+            &SlidingStretchParams {
+                initial_tempo_pct: 0.0,
+                final_tempo_pct: 25.0,
+                initial_pitch_semitones: 0.0,
+                final_pitch_semitones: 2.0,
+            },
+        );
+        assert!(!ss.is_empty());
+        let sd = spectral_delete(&tone, sr, 300.0, 600.0);
+        assert!(analyze_measure_rms(&sd) < analyze_measure_rms(&tone) - 6.0);
+        let sm = spectral_edit_multi(&tone, sr, Some(300.0), Some(600.0));
+        assert_eq!(sm.len(), tone.len());
+        let sp = spectral_edit_parametric_eq(&tone, sr, 300.0, 600.0, -6.0);
+        assert_eq!(sp.len(), tone.len());
+        let sv = spectral_edit_shelves(&tone, sr, Some(300.0), Some(2000.0), -3.0);
+        assert_eq!(sv.len(), tone.len());
+        let mut t1 = tone.clone();
+        let mut t2 = tone.clone();
+        crossfade_tracks(&mut t1, &mut t2, true);
+        let txt = sample_data_export_text(&tone[..16], sr, false, 16);
+        let back = sample_data_import_text(&txt);
+        assert_eq!(back.len(), 16);
+        let bpm_audio = generate_rhythm_track(120.0, 4, 4, sr);
+        let est_bpm = detect_tempo_bpm(&bpm_audio, sr).expect("detect 120 bpm");
+        assert!((est_bpm - 120.0).abs() <= 5.0, "est_bpm={est_bpm}");
     }
 }
