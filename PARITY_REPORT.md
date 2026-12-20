@@ -1,8 +1,8 @@
 # Audacity-RS Parity & Benchmark Report
 
 - **Reference Oracle:** `Audacity-3.7.9` (`86d74c7709`)
-- **Verified Units:** **4 / 12**
-- **Generated:** `2026-12-20 03:10 UTC`
+- **Verified Units:** **5 / 12**
+- **Generated:** `2026-12-20 05:10 UTC`
 
 ## Module Verification Matrix
 
@@ -12,7 +12,7 @@
 | P1 | `audacity-fft` | **verified** | 1005 | 41/41 (100.0%) | 205/205 (100.0%) | 220/220 (100.0%) | 4 |
 | P1 | `audacity-formats` | **verified** | 743 | 38/38 (100.0%) | 46/46 (100.0%) | 270/270 (100.0%) | 1 |
 | P1 | `audacity-geometry` | **verified** | 672 | 26/26 (100.0%) | 37/37 (100.0%) | 280/280 (100.0%) | 2 |
-| P2 | `audacity-project` | **pending** | - | - | - | - | 0 |
+| P2 | `audacity-project` | **verified** | 901 | 7/7 (100.0%) | 8/8 (100.0%) | 110/110 (100.0%) | 3 |
 | P2 | `audacity-tracks` | **pending** | - | - | - | - | 0 |
 | P2 | `audacity-mixer` | **pending** | - | - | - | - | 0 |
 | P2 | `audacity-io` | **pending** | - | - | - | - | 0 |
@@ -39,3 +39,4 @@
 | `audacity-geometry` | number_scale_bark_2048_x20 | 41.12 | 6.80 | **6.04x** |
 | `audacity-geometry` | number_scale_erb_2048_x20 | 40.89 | 7.03 | **5.82x** |
 | `audacity-geometry` | zoom_time_to_pos_x1000 | 6.50 | 2.89 | **2.25x** |
+| `audacity-project` | calc_summary_131k_block | 101.38 | 15.62 | **6.49x** |

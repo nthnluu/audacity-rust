@@ -41,3 +41,9 @@ A running log of subtle C++ Audacity 3.7.9 quirks, edge cases, and compiler-depe
 
 - **Discovered on:** `fuzz_*_sp2v_24` (after `public_practice` 26/26 and `secret_held_out` 37/37 had ALREADY passed!)
 - **What happened:** In `NumberScale.h`, `hzToMel` writes `1127 * log(1 + hz / 700)` (all integer literals + `float hz`, so C++ selects 32-bit `logf`), and `hzToBark` writes `26.81 * hz / (1960 + hz) - 0.53`, where `(1960 + hz)` is evaluated in 32-bit `float` *before* promoting to `double` for the division by `26.81 * hz`. Our fuzzer caught that 1-ULP difference on a single random Bark coordinate; matching C++'s exact intermediate widths brought `adversarial_fuzz` to 280/280 (100%).
+
+## 8. `SqliteSampleBlock::CalcSummary` Partial-Block 64k RMS Inflation (`audacity-project`)
+
+- **Discovered on:** `calc_summary` on short/partial blocks (e.g. 4 samples `[0.0, 0.5, -0.5, 1.0]`)
+- **What happened:** In `SqliteSampleBlock.cpp:982-1028`, the last partial 256-sample summary divides `sumsq` by `jcount` (4), producing RMS `0.6124`. Then the 64k summary squares that RMS and divides by `denom = summaries - fraction = 4/256`, inflating `summary64k` RMS by `sqrt(256/jcount)` (to `4.899` for samples bounded by `1.0`!). Preserving the exact formula guarantees bit-exact `.aup3` `summary64k` blobs alongside Audacity 3.7.9.
+- **Bonus catch:** Enabling `serde_json`'s `float_roundtrip` feature fixed 4/110 binary XML fuzz diffs where default fast float parsing differed by 1 ULP from `std::strtod`.

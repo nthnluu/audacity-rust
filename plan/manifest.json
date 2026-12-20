@@ -109,7 +109,7 @@
         "audacity-math",
         "audacity-formats"
       ],
-      "status": "pending",
+      "status": "verified",
       "crate_path": "crates/audacity-project",
       "cpp_sources": [
         "reference/audacity/libraries/lib-project-file-io/DBConnection.cpp",
@@ -120,7 +120,7 @@
       "oracle_bin": "oracle/build/oracle_audacity_project",
       "rust_oracle_bin": "audacity-project-oracle",
       "max_attempts": 10,
-      "attempts": 0
+      "attempts": 3
     },
     {
       "id": "audacity-tracks",

@@ -1,0 +1,21 @@
+[package]
+name = "audacity-project"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lossless Audacity 3.7.9 .aup3 SQLite project reader/writer, SampleBlock summaries, ProjectSerializer binary XML, and UndoManager."
+
+[dependencies]
+audacity-math = { path = "../audacity-math" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = { workspace = true, optional = true }
+
+[[bin]]
+name = "audacity-project-oracle"
+path = "src/bin/audacity_project_oracle.rs"
+required-features = ["oracle-bin"]
+
+[features]
+default = ["oracle-bin"]
+oracle-bin = ["dep:serde_json"]
