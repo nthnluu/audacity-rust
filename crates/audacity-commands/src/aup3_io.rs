@@ -4,7 +4,7 @@ use std::path::Path;
 
 use audacity_formats::Tags;
 use audacity_project::{decode_binary_xml, Aup3Database, BinaryXmlEncoder, BinaryXmlEvent};
-use audacity_tracks::{Label, LabelTrack, TimeTrack, WaveClip, WaveTrack};
+use audacity_tracks::{Label, LabelTrack, SampleSequence, TimeTrack, WaveClip, WaveTrack};
 
 /// Audacity standard maximum float sample block size (`262144` samples = 1 MiB).
 const MAX_BLOCK_SAMPLES: usize = 262_144;
@@ -51,7 +51,7 @@ pub fn save_session_aup3<P: AsRef<Path>>(
         enc.attr_bool("solo", track.solo);
 
         for clip in &track.clips {
-            let total_frames = clip.channels.first().map_or(0, Vec::len);
+            let total_frames = clip.num_frames();
             enc.start_tag("waveclip");
             enc.attr_f64("offset", clip.offset, 8);
             enc.attr_str("name", &clip.name);
@@ -64,15 +64,17 @@ pub fn save_session_aup3<P: AsRef<Path>>(
                 enc.attr_i64("numsamples", total_frames as i64);
 
                 let mut start = 0_usize;
-                for chunk in ch.chunks(MAX_BLOCK_SAMPLES) {
-                    let block_id = db
-                        .insert_f32_block(chunk)
-                        .map_err(|e| format!("insert sampleblock failed: {e}"))?;
-                    enc.start_tag("waveblock");
-                    enc.attr_i64("start", start as i64);
-                    enc.attr_i64("blockid", block_id);
-                    enc.end_tag("waveblock");
-                    start += chunk.len();
+                for blk in ch.blocks() {
+                    for chunk in blk.chunks(MAX_BLOCK_SAMPLES) {
+                        let block_id = db
+                            .insert_f32_block(chunk)
+                            .map_err(|e| format!("insert sampleblock failed: {e}"))?;
+                        enc.start_tag("waveblock");
+                        enc.attr_i64("start", start as i64);
+                        enc.attr_i64("blockid", block_id);
+                        enc.end_tag("waveblock");
+                        start += chunk.len();
+                    }
                 }
 
                 enc.end_tag("sequence");
@@ -169,9 +171,9 @@ pub fn load_session_aup3<P: AsRef<Path>>(path: P) -> Result<LoadedAup3, String> 
     let mut cur_track: Option<WaveTrack> = None;
     let mut cur_clip_offset = 0.0_f64;
     let mut cur_clip_name = String::new();
-    let mut cur_clip_channels: Vec<Vec<f32>> = Vec::new();
+    let mut cur_clip_channels: Vec<SampleSequence> = Vec::new();
     let mut cur_clip_env_pts: Vec<(f64, f64)> = Vec::new();
-    let mut cur_seq_samples: Vec<f32> = Vec::new();
+    let mut cur_seq_blocks: Vec<Vec<f32>> = Vec::new();
 
     let mut cur_time_track: Option<TimeTrack> = None;
     let mut cur_cp_t = 0.0_f64;
@@ -206,7 +208,7 @@ pub fn load_session_aup3<P: AsRef<Path>>(path: P) -> Result<LoadedAup3, String> 
                         cur_cp_val = 1.0;
                     }
                     "sequence" => {
-                        cur_seq_samples.clear();
+                        cur_seq_blocks.clear();
                     }
                     "label" => {
                         cur_label_t0 = 0.0;
@@ -225,7 +227,9 @@ pub fn load_session_aup3<P: AsRef<Path>>(path: P) -> Result<LoadedAup3, String> 
                         }
                     }
                     "sequence" => {
-                        cur_clip_channels.push(std::mem::take(&mut cur_seq_samples));
+                        cur_clip_channels.push(SampleSequence::from_blocks(std::mem::take(
+                            &mut cur_seq_blocks,
+                        )));
                     }
                     "controlpoint" => {
                         if let Some(tt) = cur_time_track.as_mut() {
@@ -238,7 +242,7 @@ pub fn load_session_aup3<P: AsRef<Path>>(path: P) -> Result<LoadedAup3, String> 
                         if let Some(track) = cur_track.as_mut() {
                             if !cur_clip_channels.is_empty() {
                                 track.num_channels = cur_clip_channels.len();
-                                let mut clip = WaveClip::new(
+                                let mut clip = WaveClip::from_sequences(
                                     if cur_clip_name.is_empty() {
                                         track.name.clone()
                                     } else {
@@ -329,7 +333,7 @@ pub fn load_session_aup3<P: AsRef<Path>>(path: P) -> Result<LoadedAup3, String> 
                         let block = db
                             .read_block_as_f32(bid)
                             .map_err(|e| format!("read sampleblock {bid} failed: {e}"))?;
-                        cur_seq_samples.extend_from_slice(&block);
+                        cur_seq_blocks.push(block);
                     }
                     ("timetrack", BinaryXmlEvent::AttrStr(k, v)) if k == "name" => {
                         if let Some(tt) = cur_time_track.as_mut() {

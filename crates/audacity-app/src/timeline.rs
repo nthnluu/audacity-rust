@@ -1171,7 +1171,7 @@ pub fn draw_track_lane(
                                 ((t - clip.offset).max(0.0) * clip.sample_rate).round() as usize;
                             for ch in &mut clip.channels {
                                 if s_idx < ch.len() {
-                                    ch[s_idx] = val;
+                                    ch.set(s_idx, val);
                                 }
                             }
                             events.mix_dirty = true;

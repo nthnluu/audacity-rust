@@ -7,6 +7,7 @@ pub mod clip;
 pub mod envelope;
 pub mod label_track;
 pub mod note_track;
+pub mod sequence;
 pub mod time_track;
 pub mod wave_track;
 
@@ -14,6 +15,7 @@ pub use clip::WaveClip;
 pub use envelope::{EnvPoint, Envelope};
 pub use label_track::{Label, LabelTrack};
 pub use note_track::{MidiNote, NoteTrack};
+pub use sequence::{SampleSequence, DEFAULT_BLOCK_SAMPLES};
 pub use time_track::TimeTrack;
 pub use wave_track::WaveTrack;
 

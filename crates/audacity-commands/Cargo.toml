@@ -11,6 +11,7 @@ audacity-effects = { path = "../audacity-effects" }
 audacity-formats = { path = "../audacity-formats" }
 audacity-geometry = { path = "../audacity-geometry" }
 audacity-io = { path = "../audacity-io" }
+audacity-math = { path = "../audacity-math" }
 audacity-mixer = { path = "../audacity-mixer" }
 audacity-project = { path = "../audacity-project" }
 audacity-tracks = { path = "../audacity-tracks" }

@@ -6,12 +6,12 @@ use audacity_effects::{
     adjustable_fade, amplify, analyze_beat_finder, analyze_label_sounds, apply_reverb_mono,
     auto_duck, bass_and_treble, butterworth_filter, capture_noise_profile, change_pitch,
     change_speed, change_tempo, click_removal, clip_fix, compressor, crossfade_clips_vec,
-    crossfade_tracks, delay, distortion, echo, fade_in, fade_out, filter_curve_eq, find_clipping,
-    generate_chirp, generate_dtmf, generate_noise, generate_pluck, generate_rhythm_track,
-    generate_risset_drum, generate_silence, generate_tone, graphic_eq, invert, legacy_compressor,
-    legacy_limiter_hard_clip, limiter, loudness_normalize, noise_gate, noise_reduction, normalize,
-    notch_filter, paulstretch, phaser, repair_selection, repeat, reverse, sample_data_export_text,
-    sample_data_import_text, shelf_filter, sliding_stretch, spectral_delete, spectral_edit_multi,
+    crossfade_tracks, delay, distortion, echo, filter_curve_eq, find_clipping, generate_chirp,
+    generate_dtmf, generate_noise, generate_pluck, generate_rhythm_track, generate_risset_drum,
+    generate_silence, generate_tone, graphic_eq, invert, legacy_compressor,
+    legacy_limiter_hard_clip, limiter, noise_gate, noise_reduction, notch_filter, paulstretch,
+    phaser, repair_selection, repeat, reverse, sample_data_export_text, sample_data_import_text,
+    shelf_filter, sliding_stretch, spectral_delete, spectral_edit_multi,
     spectral_edit_parametric_eq, spectral_edit_shelves, studio_fade_out, tremolo, truncate_silence,
     vocoder, wahwah, AutoDuckParams, BassTrebleParams, CompressorParams, DelayParams,
     DistortionParams, DistortionType, LegacyCompressorParams, NoiseKind, NoiseProfile,
@@ -22,9 +22,12 @@ use audacity_geometry::SelectedRegion;
 use audacity_io::{
     export_aiff_file, export_flac_file, export_wav_file, import_audio_file, WavFormat,
 };
+use audacity_math::{db_to_linear, EbuR128};
 use audacity_mixer::{mix_and_render, mix_tracks_stereo};
 use audacity_project::UndoManager;
-use audacity_tracks::{Label, LabelTrack, NoteTrack, TimeTrack, WaveClip, WaveTrack};
+use audacity_tracks::{
+    Label, LabelTrack, NoteTrack, SampleSequence, TimeTrack, WaveClip, WaveTrack,
+};
 
 use crate::aup3_io::{load_session_aup3, save_session_aup3};
 use crate::parser::{parse_macro_line, parse_macro_script, ParsedMacroLine};
@@ -553,21 +556,63 @@ impl ProjectSession {
         (s0, s1)
     }
 
+    /// Zero-flatten, copy-on-write per-channel mutation across `[s0..s1]`.
+    /// When the track is a single plain clip, only `[s0..s1]` of one channel at a time is
+    /// materialized, and untouched 1 MiB `Arc` blocks remain shared across undo snapshots.
     fn mutate_tracks_in_selection<F>(&mut self, mut f: F)
     where
         F: FnMut(&mut Vec<f32>, usize, usize, f64),
     {
         for idx in 0..self.tracks.len() {
             let sr = self.tracks[idx].sample_rate;
-            let mut flat = self.tracks[idx].render_flat();
-            for ch in &mut flat {
-                let (s0, s1) = self.selection_sample_range(ch.len(), sr);
-                f(ch, s0, s1, sr);
+            if self.tracks[idx].is_single_plain_clip() {
+                let len = self.tracks[idx].clips[0].num_frames();
+                let (s0, s1) = self.selection_sample_range(len, sr);
+                if s0 == s1 {
+                    continue;
+                }
+                for ch in &mut self.tracks[idx].clips[0].channels {
+                    let mut buf = ch.copy_range(s0, s1);
+                    let sel_len = buf.len();
+                    f(&mut buf, 0, sel_len, sr);
+                    ch.replace_range_in_place(s0, s1, &buf);
+                }
+            } else {
+                let mut flat = self.tracks[idx].render_flat();
+                for ch in &mut flat {
+                    let (s0, s1) = self.selection_sample_range(ch.len(), sr);
+                    f(ch, s0, s1, sr);
+                }
+                let name = self.tracks[idx].name.clone();
+                self.tracks[idx].clips.clear();
+                if flat.first().map_or(0, Vec::len) > 0 {
+                    self.tracks[idx].clips.push(WaveClip::new(name, sr, flat));
+                }
             }
-            let name = self.tracks[idx].name.clone();
-            self.tracks[idx].clips.clear();
-            if flat.first().map_or(0, Vec::len) > 0 {
-                self.tracks[idx].clips.push(WaveClip::new(name, sr, flat));
+        }
+    }
+
+    /// Zero-allocation, block-by-block copy-on-write mutation for sample-wise / streaming
+    /// effects (`Amplify`, `Normalize`, `LoudnessNormalize`, `FadeIn`, `FadeOut`, `Invert`).
+    fn mutate_tracks_in_selection_cow<F>(&mut self, mut f: F)
+    where
+        F: FnMut(&mut SampleSequence, usize, usize, f64),
+    {
+        for idx in 0..self.tracks.len() {
+            if !self.tracks[idx].is_single_plain_clip() {
+                self.tracks[idx].flatten();
+            }
+            if self.tracks[idx].clips.is_empty() {
+                continue;
+            }
+            let sr = self.tracks[idx].sample_rate;
+            let len = self.tracks[idx].clips[0].num_frames();
+            let (s0, s1) = self.selection_sample_range(len, sr);
+            if s0 == s1 {
+                continue;
+            }
+            for ch in &mut self.tracks[idx].clips[0].channels {
+                f(ch, s0, s1, sr);
             }
         }
     }
@@ -761,38 +806,125 @@ impl ProjectSession {
                 Ok(format!("Generated {n} samples of silence"))
             }
             Command::Amplify { db } => {
-                self.mutate_tracks_in_selection(|ch, s0, s1, _| amplify(&mut ch[s0..s1], db));
+                self.mutate_tracks_in_selection_cow(|seq, s0, s1, _| {
+                    seq.mutate_range_blocks(s0, s1, |blk, _| amplify(blk, db));
+                });
                 self.push_undo("Amplify");
                 Ok(format!("Amplified by {db:.2} dB"))
             }
             Command::Normalize { peak_db, remove_dc } => {
-                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
-                    normalize(&mut ch[s0..s1], peak_db, remove_dc);
+                self.mutate_tracks_in_selection_cow(|seq, s0, s1, _| {
+                    let count = s1.saturating_sub(s0);
+                    if count == 0 {
+                        return;
+                    }
+                    let dc = if remove_dc {
+                        let mut sum = 0.0_f64;
+                        seq.for_each_range_slice(s0, s1, |blk, _| {
+                            sum += blk.iter().map(|&x| f64::from(x)).sum::<f64>();
+                        });
+                        sum / (count as f64)
+                    } else {
+                        0.0
+                    };
+                    let mut peak = 0.0_f32;
+                    seq.for_each_range_slice(s0, s1, |blk, _| {
+                        for &x in blk {
+                            let v = if remove_dc {
+                                (f64::from(x) - dc) as f32
+                            } else {
+                                x
+                            };
+                            peak = peak.max(v.abs());
+                        }
+                    });
+                    if peak > 0.0 {
+                        let mult = (db_to_linear(peak_db) as f32) / peak;
+                        seq.mutate_range_blocks(s0, s1, |blk, _| {
+                            if remove_dc {
+                                for s in blk.iter_mut() {
+                                    *s = ((f64::from(*s) - dc) as f32) * mult;
+                                }
+                            } else {
+                                for s in blk.iter_mut() {
+                                    *s *= mult;
+                                }
+                            }
+                        });
+                    } else if remove_dc {
+                        seq.mutate_range_blocks(s0, s1, |blk, _| {
+                            for s in blk.iter_mut() {
+                                *s = (f64::from(*s) - dc) as f32;
+                            }
+                        });
+                    }
                 });
                 self.push_undo("Normalize");
                 Ok(format!("Normalized to {peak_db:.2} dB"))
             }
             Command::LoudnessNormalize { target_lufs } => {
-                self.mutate_tracks_in_selection(|ch, s0, s1, sr| {
-                    let mut slice = vec![ch[s0..s1].to_vec()];
-                    loudness_normalize(&mut slice, sr, target_lufs);
-                    ch[s0..s1].copy_from_slice(&slice[0]);
+                self.mutate_tracks_in_selection_cow(|seq, s0, s1, sr| {
+                    if s1 <= s0 {
+                        return;
+                    }
+                    let mut meter = EbuR128::new(sr, 1);
+                    seq.for_each_range_slice(s0, s1, |blk, _| {
+                        for &x in blk {
+                            meter.process_sample_from_channel(x, 0);
+                            meter.next_sample();
+                        }
+                    });
+                    let loudness = meter.integrative_loudness();
+                    if loudness <= 0.0 {
+                        return;
+                    }
+                    let ratio = 10.0_f64.powf(target_lufs.clamp(-72.5, 0.0) / 10.0);
+                    let mult = (ratio / loudness) / 2.0;
+                    let scale = mult.sqrt() as f32;
+                    seq.mutate_range_blocks(s0, s1, |blk, _| {
+                        for s in blk.iter_mut() {
+                            *s *= scale;
+                        }
+                    });
                 });
                 self.push_undo("Loudness Normalize");
                 Ok(format!("Loudness normalized to {target_lufs:.1} LUFS"))
             }
             Command::FadeIn => {
-                self.mutate_tracks_in_selection(|ch, s0, s1, _| fade_in(&mut ch[s0..s1]));
+                self.mutate_tracks_in_selection_cow(|seq, s0, s1, _| {
+                    let cnt = (s1.saturating_sub(s0)) as f32;
+                    if cnt <= 0.0 {
+                        return;
+                    }
+                    seq.mutate_range_blocks(s0, s1, |blk, rel| {
+                        for (j, s) in blk.iter_mut().enumerate() {
+                            *s = (*s * ((rel + j) as f32)) / cnt;
+                        }
+                    });
+                });
                 self.push_undo("Fade In");
                 Ok("Applied Fade In".into())
             }
             Command::FadeOut => {
-                self.mutate_tracks_in_selection(|ch, s0, s1, _| fade_out(&mut ch[s0..s1]));
+                self.mutate_tracks_in_selection_cow(|seq, s0, s1, _| {
+                    let len = s1.saturating_sub(s0);
+                    let cnt = len as f32;
+                    if len == 0 {
+                        return;
+                    }
+                    seq.mutate_range_blocks(s0, s1, |blk, rel| {
+                        for (j, s) in blk.iter_mut().enumerate() {
+                            *s = (*s * ((len - 1 - (rel + j)) as f32)) / cnt;
+                        }
+                    });
+                });
                 self.push_undo("Fade Out");
                 Ok("Applied Fade Out".into())
             }
             Command::Invert => {
-                self.mutate_tracks_in_selection(|ch, s0, s1, _| invert(&mut ch[s0..s1]));
+                self.mutate_tracks_in_selection_cow(|seq, s0, s1, _| {
+                    seq.mutate_range_blocks(s0, s1, |blk, _| invert(blk));
+                });
                 self.push_undo("Invert");
                 Ok("Inverted polarity".into())
             }
@@ -947,9 +1079,19 @@ impl ProjectSession {
                 Ok(format!("Changed Speed by {percent:+.1}%"))
             }
             Command::Repair => {
-                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
+                self.mutate_tracks_in_selection_cow(|seq, s0, s1, _| {
                     let len = s1.saturating_sub(s0).min(128);
-                    repair_selection(ch, s0, len);
+                    if len == 0 {
+                        return;
+                    }
+                    // Repair needs surrounding good context samples (Audacity uses up to ~128*9 = 1152)
+                    let pad = (len * 16).max(512);
+                    let ctx_start = s0.saturating_sub(pad);
+                    let ctx_end = (s0 + len + pad).min(seq.len());
+                    let mut win = seq.copy_range(ctx_start, ctx_end);
+                    let local_s0 = s0 - ctx_start;
+                    repair_selection(&mut win, local_s0, len);
+                    seq.replace_range_in_place(s0, s0 + len, &win[local_s0..local_s0 + len]);
                 });
                 self.push_undo("Repair");
                 Ok("Repaired selection via LSAR interpolation".into())
@@ -1623,8 +1765,8 @@ impl ProjectSession {
                 Ok("Cut and leave gap".into())
             }
             Command::SplitDelete => {
-                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
-                    ch[s0..s1].fill(0.0);
+                self.mutate_tracks_in_selection_cow(|seq, s0, s1, _| {
+                    seq.mutate_range_blocks(s0, s1, |blk, _| blk.fill(0.0));
                 });
                 self.push_undo("Split Delete");
                 Ok("Delete and leave gap".into())
@@ -1863,15 +2005,15 @@ impl ProjectSession {
                 Ok("Joined clips".into())
             }
             Command::SilenceAudio => {
-                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
-                    ch[s0..s1].fill(0.0);
+                self.mutate_tracks_in_selection_cow(|seq, s0, s1, _| {
+                    seq.mutate_range_blocks(s0, s1, |blk, _| blk.fill(0.0));
                 });
                 self.push_undo("Silence Audio");
                 Ok("Silenced selection".into())
             }
             Command::Delete => {
-                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
-                    ch.drain(s0..s1);
+                self.mutate_tracks_in_selection_cow(|seq, s0, s1, _| {
+                    seq.splice_range(s0, s1, &[]);
                 });
                 let t0 = self.selection.t0();
                 self.selection = SelectedRegion::new(t0, t0);
@@ -1879,9 +2021,10 @@ impl ProjectSession {
                 Ok("Deleted selection".into())
             }
             Command::Trim => {
-                self.mutate_tracks_in_selection(|ch, s0, s1, _| {
-                    let kept = ch[s0..s1].to_vec();
-                    *ch = kept;
+                self.mutate_tracks_in_selection_cow(|seq, s0, s1, _| {
+                    let mut right = seq.split_off(s0);
+                    let _tail = right.split_off(s1.saturating_sub(s0));
+                    *seq = right;
                 });
                 let dur = self.selection.duration();
                 self.selection = SelectedRegion::new(0.0, dur);

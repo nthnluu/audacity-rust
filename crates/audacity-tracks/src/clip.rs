@@ -1,6 +1,7 @@
 //! Multi-channel audio clip (`WaveClip`) with timeline offset, gain envelope, and splitting.
 
 use crate::envelope::Envelope;
+use crate::sequence::SampleSequence;
 
 /// A contiguous audio clip placed on a `WaveTrack` timeline.
 #[derive(Debug, Clone, PartialEq)]
@@ -13,13 +14,25 @@ pub struct WaveClip {
     pub stretch_ratio: f64,
     /// Non-destructive pitch shift in cents (`0` = original pitch).
     pub pitch_cents: i32,
-    /// Channel-planar sample data (`channels[ch][frame]`).
-    pub channels: Vec<Vec<f32>>,
+    /// Copy-on-write channel-planar sample sequences (`channels[ch]`).
+    pub channels: Vec<SampleSequence>,
     pub envelope: Envelope,
 }
 
 impl WaveClip {
     pub fn new(name: impl Into<String>, sample_rate: f64, channels: Vec<Vec<f32>>) -> Self {
+        Self::from_sequences(
+            name,
+            sample_rate,
+            channels.into_iter().map(SampleSequence::from_vec).collect(),
+        )
+    }
+
+    pub fn from_sequences(
+        name: impl Into<String>,
+        sample_rate: f64,
+        channels: Vec<SampleSequence>,
+    ) -> Self {
         Self {
             name: name.into(),
             sample_rate,
@@ -40,7 +53,7 @@ impl WaveClip {
     }
 
     pub fn num_frames(&self) -> usize {
-        self.channels.first().map_or(0, Vec::len)
+        self.channels.first().map_or(0, SampleSequence::len)
     }
 
     pub fn duration(&self) -> f64 {

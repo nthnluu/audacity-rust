@@ -487,6 +487,7 @@ dependencies = [
  "audacity-formats",
  "audacity-geometry",
  "audacity-io",
+ "audacity-math",
  "audacity-mixer",
  "audacity-project",
  "audacity-tracks",

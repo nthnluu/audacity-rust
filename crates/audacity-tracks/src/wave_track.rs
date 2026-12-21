@@ -62,10 +62,29 @@ impl WaveTrack {
         self.clips.sort_by(|a, b| a.offset.total_cmp(&b.offset));
     }
 
+    /// Returns `true` when this track consists of a single unstretched clip starting at `t = 0`
+    /// with an empty (unity-gain) envelope and matching channel count, enabling zero-flatten CoW edits.
+    pub fn is_single_plain_clip(&self) -> bool {
+        if self.clips.len() != 1 {
+            return false;
+        }
+        let c = &self.clips[0];
+        c.offset.abs() < 1e-9
+            && (c.stretch_ratio - 1.0).abs() < 1e-9
+            && c.envelope.points().is_empty()
+            && c.channels.len() == self.num_channels
+    }
+
     /// Renders the track's clips into a flat channel-planar buffer `[0..duration]` (without gain/pan),
     /// applying clip gain envelopes and non-destructive clip `stretch_ratio`.
     pub fn render_flat(&self) -> Vec<Vec<f32>> {
         let total_frames = (self.total_duration() * self.sample_rate).round() as usize;
+        if self.is_single_plain_clip() {
+            let clip = &self.clips[0];
+            if clip.num_frames() == total_frames {
+                return clip.channels.iter().map(|s| s.to_vec()).collect();
+            }
+        }
         let mut out = vec![vec![0.0_f32; total_frames]; self.num_channels];
         for clip in &self.clips {
             let start = (clip.offset * self.sample_rate).round().max(0.0) as usize;
@@ -74,23 +93,40 @@ impl WaveTrack {
                 continue;
             }
             let ratio = clip.stretch_ratio.clamp(0.25, 4.0);
-            let out_frames = if (ratio - 1.0).abs() < 1e-9 {
+            let unstretched = (ratio - 1.0).abs() < 1e-9;
+            let out_frames = if unstretched {
                 raw_frames
             } else {
                 ((raw_frames as f64) * ratio).round().max(1.0) as usize
             };
-            let mut env_buf = vec![1.0_f64; out_frames];
-            clip.envelope
-                .get_values(&mut env_buf, clip.offset, 1.0 / self.sample_rate);
+            let has_env = !clip.envelope.points().is_empty();
+            let env_buf = if has_env {
+                let mut buf = vec![1.0_f64; out_frames];
+                clip.envelope
+                    .get_values(&mut buf, clip.offset, 1.0 / self.sample_rate);
+                Some(buf)
+            } else {
+                None
+            };
             for ch in 0..self.num_channels.min(clip.channels.len()) {
-                if (ratio - 1.0).abs() < 1e-9 {
-                    for i in 0..raw_frames {
-                        if start + i < total_frames {
-                            out[ch][start + i] += clip.channels[ch][i] * (env_buf[i] as f32);
-                        }
+                if unstretched {
+                    let max_n = raw_frames.min(total_frames.saturating_sub(start));
+                    let dst = &mut out[ch][start..start + max_n];
+                    if let Some(ref env) = env_buf {
+                        clip.channels[ch].for_each_range_slice(0, max_n, |blk, rel| {
+                            for (j, &s) in blk.iter().enumerate() {
+                                dst[rel + j] += s * (env[rel + j] as f32);
+                            }
+                        });
+                    } else {
+                        clip.channels[ch].for_each_range_slice(0, max_n, |blk, rel| {
+                            for (j, &s) in blk.iter().enumerate() {
+                                dst[rel + j] += s;
+                            }
+                        });
                     }
                 } else {
-                    let src = &clip.channels[ch];
+                    let src = clip.channels[ch].to_vec();
                     let scale = (raw_frames.saturating_sub(1) as f64)
                         / (out_frames.saturating_sub(1).max(1) as f64);
                     for i in 0..out_frames {
@@ -100,7 +136,8 @@ impl WaveTrack {
                             let f = (p - (idx as f64)) as f32;
                             let s0 = src[idx.min(raw_frames - 1)];
                             let s1 = src[(idx + 1).min(raw_frames - 1)];
-                            out[ch][start + i] += (s0 + f * (s1 - s0)) * (env_buf[i] as f32);
+                            let gain = env_buf.as_ref().map_or(1.0_f32, |e| e[i] as f32);
+                            out[ch][start + i] += (s0 + f * (s1 - s0)) * gain;
                         }
                     }
                 }
@@ -111,6 +148,9 @@ impl WaveTrack {
 
     /// Flattens all clips into a single contiguous clip starting at `t = 0`.
     pub fn flatten(&mut self) {
+        if self.is_single_plain_clip() {
+            return;
+        }
         let flat = self.render_flat();
         self.clips.clear();
         if flat.first().map_or(0, Vec::len) > 0 {
@@ -150,6 +190,16 @@ impl WaveTrack {
 
     /// Zeroes samples in `[t0, t1]`.
     pub fn silence_range(&mut self, t0: f64, t1: f64) {
+        if self.is_single_plain_clip() {
+            let total = self.clips[0].num_frames();
+            let (s0, s1) = self.time_range_to_frames(t0, t1, total);
+            for ch in &mut self.clips[0].channels {
+                ch.mutate_range_blocks(s0, s1, |blk, _| {
+                    blk.fill(0.0);
+                });
+            }
+            return;
+        }
         let mut flat = self.render_flat();
         let total = flat.first().map_or(0, Vec::len);
         let (s0, s1) = self.time_range_to_frames(t0, t1, total);
@@ -163,6 +213,14 @@ impl WaveTrack {
 
     /// Deletes samples in `[t0, t1]` and closes the gap.
     pub fn delete_range(&mut self, t0: f64, t1: f64) {
+        if self.is_single_plain_clip() {
+            let total = self.clips[0].num_frames();
+            let (s0, s1) = self.time_range_to_frames(t0, t1, total);
+            for ch in &mut self.clips[0].channels {
+                ch.splice_range(s0, s1, &[]);
+            }
+            return;
+        }
         let mut flat = self.render_flat();
         let total = flat.first().map_or(0, Vec::len);
         let (s0, s1) = self.time_range_to_frames(t0, t1, total);
@@ -174,6 +232,16 @@ impl WaveTrack {
 
     /// Keeps only `[t0, t1]`, discarding audio outside that range.
     pub fn trim_to(&mut self, t0: f64, t1: f64) {
+        if self.is_single_plain_clip() {
+            let total = self.clips[0].num_frames();
+            let (s0, s1) = self.time_range_to_frames(t0, t1, total);
+            for ch in &mut self.clips[0].channels {
+                let mut right = ch.split_off(s0);
+                let _tail = right.split_off(s1 - s0);
+                *ch = right;
+            }
+            return;
+        }
         let flat = self.render_flat();
         let total = flat.first().map_or(0, Vec::len);
         let (s0, s1) = self.time_range_to_frames(t0, t1, total);
@@ -183,6 +251,15 @@ impl WaveTrack {
 
     /// Copies samples in `[t0, t1]` into a channel-planar clipboard buffer.
     pub fn copy_range(&self, t0: f64, t1: f64) -> Vec<Vec<f32>> {
+        if self.is_single_plain_clip() {
+            let total = self.clips[0].num_frames();
+            let (s0, s1) = self.time_range_to_frames(t0, t1, total);
+            return self.clips[0]
+                .channels
+                .iter()
+                .map(|ch| ch.copy_range(s0, s1))
+                .collect();
+        }
         let flat = self.render_flat();
         let total = flat.first().map_or(0, Vec::len);
         let (s0, s1) = self.time_range_to_frames(t0, t1, total);
@@ -191,6 +268,19 @@ impl WaveTrack {
 
     /// Replaces `[t0, t1]` with `paste_channels`.
     pub fn paste_range(&mut self, t0: f64, t1: f64, paste_channels: &[Vec<f32>]) {
+        if self.is_single_plain_clip() {
+            let total = self.clips[0].num_frames();
+            let (s0, s1) = self.time_range_to_frames(t0, t1, total);
+            for (idx, ch) in self.clips[0].channels.iter_mut().enumerate() {
+                let src = paste_channels
+                    .get(idx)
+                    .or_else(|| paste_channels.first())
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                ch.splice_range(s0, s1, src);
+            }
+            return;
+        }
         let mut flat = self.render_flat();
         let total = flat.first().map_or(0, Vec::len);
         let (s0, s1) = self.time_range_to_frames(t0, t1, total);
